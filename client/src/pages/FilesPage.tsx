@@ -17,12 +17,27 @@ import {
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { AppHeader } from '../components/AppHeader'
 import { CodeViewer, type LineRange } from '../components/CodeViewer'
+import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
 import { RelationDiagram } from '../components/RelationDiagram'
+import { RichText } from '../components/RichText'
+import { SHAPES as ICONS, type ShapeKind } from '../components/Shapes'
+import { fileKind, POP_CYCLE } from '../fileKinds'
 import { formatNumber } from '../format'
+import { splitLead, splitSentences } from '../text'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
+const bouncy = { type: 'spring', stiffness: 420, damping: 16 } as const
 const POLL_MS = 2000
+
+// 标题右边漂浮的小图形（纯装饰，窄屏不显示）
+const HERO_SHAPES: ShapeSpec[] = [
+  { kind: 'folder', top: '4%', left: '62%', size: 58, depth: 0.6, rotate: -8, show: 'hidden md:block' },
+  { kind: 'nodes', top: '40%', left: '74%', size: 62, depth: 0.9, rotate: 6, show: 'hidden md:block' },
+  { kind: 'question', top: '6%', left: '87%', size: 54, depth: 0.7, rotate: 8, show: 'hidden md:block' },
+  { kind: 'sparkle', top: '58%', left: '92%', size: 30, depth: 1.2, show: 'hidden md:block' },
+  { kind: 'dot', top: '18%', left: '78%', size: 12, depth: 1.3, show: 'hidden md:block' },
+]
 
 type State =
   | { status: 'loading' }
@@ -107,15 +122,19 @@ export function FilesPage() {
         )}
         {state.status === 'ready' && (
           <>
-            <header className="mt-6">
-              <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-ink">
-                <span className="size-2 rounded-full bg-pop-green" />
-                文件讲解
-              </span>
-              <AnimatedTitle
-                segments={[state.projectName]}
-                className="mt-4 text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
-              />
+            <header className="relative mt-6 pb-2">
+              <FloatingShapes shapes={HERO_SHAPES} baseDelay={0.2} />
+              <div className="relative">
+                <span className="inline-flex items-center gap-2 rounded-full bg-pop-green/25 px-3 py-1 text-xs font-bold text-ink">
+                  <span className="size-2 rounded-full bg-pop-green" />
+                  文件讲解
+                </span>
+                <AnimatedTitle
+                  segments={[state.projectName]}
+                  className="mt-4 max-w-3xl text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+                />
+                {guide?.status === 'done' && <HeroStats guide={guide} />}
+              </div>
             </header>
 
             {guide === null && <StartCard onStart={start} starting={starting} error={startError} />}
@@ -136,13 +155,28 @@ export function FilesPage() {
 // ---------- 还没生成 / 生成中 ----------
 
 function StartCard({ onStart, starting, error }: { onStart: () => void; starting: boolean; error: string | null }) {
+  const reduce = useReducedMotion()
   return (
-    <section className="mt-10 max-w-3xl rounded-card bg-surface p-6 sm:p-8">
-      <h2 className="text-2xl text-ink">让 AI 给每个文件写一句说明</h2>
-      <p className="mt-2 text-muted">
-        AI 会把每个文件读一遍，告诉你它是干嘛的、里面最重要的是哪几部分。文件之间谁用到了谁，是直接从代码里的 import
-        语句读出来的。大约需要一分钟，每个项目只生成一次。
-      </p>
+    <section className="mt-10 max-w-3xl rounded-card bg-pop-green/14 p-6 sm:p-8">
+      <h2 className="text-3xl text-ink">让 AI 把每个文件讲一遍</h2>
+      <p className="mt-2 text-ink">生成以后，你会得到这三样东西。大约需要一分钟，每个项目只生成一次。</p>
+      <ul className="mt-5 grid gap-3 sm:grid-cols-3">
+        {HOW_TO.map((step, i) => (
+          <motion.li
+            key={step.title}
+            className="rounded-field bg-paper p-4"
+            initial={reduce ? false : { opacity: 0, y: 20, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ ...bouncy, delay: reduce ? 0 : 0.1 + i * 0.08 }}
+          >
+            <span aria-hidden="true" className="block size-9 [&>svg]:size-full">
+              {ICONS[step.icon]}
+            </span>
+            <p className="mt-3 font-display text-base font-bold text-ink">{step.title}</p>
+            <p className="mt-1 text-sm text-muted">{step.text}</p>
+          </motion.li>
+        ))}
+      </ul>
       <div className="mt-6">
         <PrimaryButton onClick={onStart} disabled={starting}>
           {starting ? '正在开始…' : '生成文件讲解'}
@@ -154,6 +188,41 @@ function StartCard({ onStart, starting, error }: { onStart: () => void; starting
         </p>
       )}
     </section>
+  )
+}
+
+// 这个页面能做的三件事（开始前的介绍和欢迎区共用）
+const HOW_TO: { icon: ShapeKind; title: string; text: string; tint: string }[] = [
+  { icon: 'magnifier', title: '每个文件一句话', text: '它是干嘛的，里面最重要的是哪几部分。', tint: 'bg-pop-coral/12' },
+  { icon: 'nodes', title: '谁和谁有联系', text: '一幅图看清它用到了谁、谁用到了它。', tint: 'bg-pop-blue/12' },
+  { icon: 'question', title: '选几行问 AI', text: '看不懂的代码选中就问，回答会存下来。', tint: 'bg-pop-yellow/22' },
+]
+
+// 标题下面的三个大数字
+function HeroStats({ guide }: { guide: FileGuide }) {
+  const reduce = useReducedMotion()
+  const relations = guide.files.reduce((n, f) => n + f.uses.length, 0)
+  const languages = new Set(guide.files.map((f) => f.language)).size
+  const stats = [
+    { value: guide.files.length, label: '个文件', tint: 'bg-pop-yellow/30' },
+    { value: relations, label: '条文件之间的联系', tint: 'bg-pop-blue/20' },
+    { value: languages, label: '种文件类型', tint: 'bg-pop-pink/22' },
+  ]
+  return (
+    <ul className="mt-5 flex flex-wrap gap-3">
+      {stats.map((s, i) => (
+        <motion.li
+          key={s.label}
+          className={`flex items-baseline gap-2 rounded-2xl px-4 py-2 ${s.tint}`}
+          initial={reduce ? false : { opacity: 0, scale: 0.7, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ ...bouncy, delay: reduce ? 0 : 0.25 + i * 0.08 }}
+        >
+          <span className="font-display text-3xl leading-none font-bold text-ink">{formatNumber(s.value)}</span>
+          <span className="text-sm font-semibold text-ink">{s.label}</span>
+        </motion.li>
+      ))}
+    </ul>
   )
 }
 
@@ -198,8 +267,12 @@ function Explorer({
     <div className="mt-8 grid gap-8 lg:grid-cols-[21rem_minmax(0,1fr)]">
       {/* 窄屏：选了文件以后只显示文件详情，目录收起来，用上面的链接回去 */}
       <aside className={`${selected ? 'hidden lg:block' : ''} lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-auto`}>
-        <h2 className="text-xl text-ink">
-          项目文件 <span className="text-sm font-normal text-muted">{formatNumber(guide.files.length)} 个</span>
+        <h2 className="flex items-center gap-2.5 text-2xl text-ink">
+          <span aria-hidden="true" className="block size-7 [&>svg]:size-full">
+            {ICONS.folder}
+          </span>
+          项目文件
+          <span className="rounded-full bg-pop-yellow px-2.5 py-0.5 font-sans text-xs font-bold text-ink">{formatNumber(guide.files.length)}</span>
         </h2>
         <Tree files={guide.files} selectedId={selected?.id ?? null} onOpen={onOpen} />
       </aside>
@@ -232,14 +305,41 @@ function Welcome({ guide, onOpen }: { guide: FileGuide; onOpen: (fileId: string)
     .sort((a, b) => imports(b) - imports(a))
     .slice(0, 5)
   const relationCount = guide.files.reduce((n, f) => n + f.uses.length, 0)
+  const reduce = useReducedMotion()
   return (
     <div className="hidden lg:block">
-      <section className="rounded-card bg-surface p-6 sm:p-8">
-        <h2 className="text-2xl text-ink">从左边选一个文件</h2>
-        <p className="mt-2 max-w-2xl text-muted">
-          每个文件后面都有一句话，说明它是干嘛的。点开以后能看到它和哪些文件有联系、完整的代码，还可以选中几行问 AI"这几行是什么意思"。
-          这个项目的 {formatNumber(guide.files.length)} 个文件之间，一共找到了 {formatNumber(relationCount)} 条引用关系。
+      <section className="rounded-card bg-pop-yellow/22 p-6 sm:p-8">
+        <h2 className="text-3xl text-ink">从左边挑一个文件，点开它</h2>
+        <p className="mt-2 max-w-2xl text-ink">
+          这个项目的 <strong className="font-bold">{formatNumber(guide.files.length)}</strong> 个文件之间，一共找到了{' '}
+          <strong className="font-bold">{formatNumber(relationCount)}</strong> 条引用关系。点开任何一个文件，都能做这三件事：
         </p>
+        <ol className="mt-5 grid gap-3 sm:grid-cols-3">
+          {HOW_TO.map((step, i) => (
+            <motion.li
+              key={step.title}
+              className="group rounded-field bg-paper p-4"
+              initial={reduce ? false : { opacity: 0, y: 24, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              whileHover={reduce ? undefined : { y: -6 }}
+              transition={{ ...bouncy, delay: reduce ? 0 : 0.1 + i * 0.08 }}
+            >
+              <div className="flex items-center justify-between">
+                <span className={`flex size-11 items-center justify-center rounded-2xl ${step.tint}`}>
+                  <span
+                    aria-hidden="true"
+                    className="block size-6 transition-transform duration-300 ease-out group-hover:scale-110 group-hover:-rotate-12 [&>svg]:size-full"
+                  >
+                    {ICONS[step.icon]}
+                  </span>
+                </span>
+                <span className="font-display text-sm font-bold text-muted">0{i + 1}</span>
+              </div>
+              <p className="mt-3 font-display text-lg font-bold text-ink">{step.title}</p>
+              <p className="mt-1 text-sm text-muted">{step.text}</p>
+            </motion.li>
+          ))}
+        </ol>
       </section>
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <StartingPoints
@@ -247,7 +347,8 @@ function Welcome({ guide, onOpen }: { guide: FileGuide; onOpen: (fileId: string)
           hint="没有别的文件用到它们，它们自己用到了很多文件，通常是程序开始运行的地方。"
           files={entries}
           count={(f) => `用到 ${f.uses.length} 个文件`}
-          color="bg-pop-green"
+          tint="bg-pop-green/14"
+          pill="bg-pop-green"
           onOpen={onOpen}
         />
         <StartingPoints
@@ -255,11 +356,27 @@ function Welcome({ guide, onOpen }: { guide: FileGuide; onOpen: (fileId: string)
           hint="很多文件都依赖它们，是这个项目的公共零件。答辩时容易被问到。"
           files={hubs}
           count={(f) => `被 ${f.usedBy.length} 个文件用到`}
-          color="bg-pop-blue"
+          tint="bg-pop-blue/12"
+          pill="bg-pop-blue"
           onOpen={onOpen}
         />
       </div>
     </div>
+  )
+}
+
+// 文件类型的小标签，例如蓝色的 TS、粉色的 TSX
+function KindBadge({ path, large = false }: { path: string; large?: boolean }) {
+  const kind = fileKind(path)
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center font-mono font-bold text-ink ${kind.badge} ${
+        large ? 'size-14 rounded-2xl text-sm' : 'h-5 min-w-9 rounded-md px-1 text-[10px]'
+      }`}
+    >
+      {kind.label}
+    </span>
   )
 }
 
@@ -268,45 +385,62 @@ function StartingPoints({
   hint,
   files,
   count,
-  color,
+  tint,
+  pill,
   onOpen,
 }: {
   title: string
   hint: string
   files: GuideFile[]
   count: (file: GuideFile) => string
-  color: string
+  tint: string
+  pill: string
   onOpen: (fileId: string) => void
 }) {
   const reduce = useReducedMotion()
   if (files.length === 0) return null
   return (
-    <section className="rounded-card border border-line p-6">
-      <h3 className="text-xl text-ink">{title}</h3>
-      <p className="mt-1 text-sm text-muted">{hint}</p>
-      <ul className="mt-4 space-y-2">
-        {files.map((f, i) => (
-          <motion.li
-            key={f.id}
-            initial={reduce ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...spring, delay: reduce ? 0 : 0.1 + i * 0.05 }}
-          >
-            <button
-              type="button"
-              onClick={() => onOpen(f.id)}
-              className="flex w-full items-start gap-3 rounded-field bg-surface px-4 py-3 text-left hover:bg-surface-strong"
+    <section className={`rounded-card p-6 ${tint}`}>
+      <h3 className="text-2xl text-ink">{title}</h3>
+      <p className="mt-1 text-sm text-ink/75">{hint}</p>
+      <ol className="mt-4 space-y-2.5">
+        {files.map((f, i) => {
+          const [lead, rest] = splitLead(f.purpose ?? '')
+          return (
+            <motion.li
+              key={f.id}
+              initial={reduce ? false : { opacity: 0, x: -16 }}
+              animate={{ opacity: 1, x: 0 }}
+              whileHover={reduce ? undefined : { x: 6 }}
+              transition={{ ...spring, delay: reduce ? 0 : 0.15 + i * 0.06 }}
             >
-              <span aria-hidden="true" className={`mt-1.5 size-3 shrink-0 rounded-full ${color}`} />
-              <span className="min-w-0">
-                <span className="block font-mono text-sm font-semibold break-all text-ink">{f.path}</span>
-                <span className="block text-xs text-muted">{count(f)}</span>
-                {f.purpose && <span className="mt-1 line-clamp-2 block text-sm text-ink">{f.purpose}</span>}
-              </span>
-            </button>
-          </motion.li>
-        ))}
-      </ul>
+              <button
+                type="button"
+                onClick={() => onOpen(f.id)}
+                className="flex w-full items-start gap-3 rounded-field border-2 border-transparent bg-paper px-4 py-3 text-left hover:border-ink"
+              >
+                <span aria-hidden="true" className="w-6 shrink-0 font-display text-2xl leading-7 font-bold text-ink">
+                  {i + 1}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <KindBadge path={f.path} />
+                    <span className="font-mono text-sm font-bold break-all text-ink">{f.path.slice(f.path.lastIndexOf('/') + 1)}</span>
+                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold text-ink ${pill}`}>{count(f)}</span>
+                  </span>
+                  {f.purpose && (
+                    <span className="mt-1.5 line-clamp-2 block text-sm text-ink">
+                      {lead && <strong className="font-bold">{lead}：</strong>}
+                      {rest}
+                    </span>
+                  )}
+                  <span className="mt-1 block font-mono text-xs break-all text-muted">{f.path}</span>
+                </span>
+              </button>
+            </motion.li>
+          )
+        })}
+      </ol>
     </section>
   )
 }
@@ -368,12 +502,15 @@ function Tree({ files, selectedId, onOpen }: { files: GuideFile[]; selectedId: s
               type="button"
               aria-expanded={open}
               onClick={() => setToggled((t) => ({ ...t, [dir.path]: !open }))}
-              className="flex w-full items-center gap-2 rounded-xl py-1.5 pr-2 text-left text-sm font-semibold text-ink hover:bg-surface"
+              className="flex w-full items-center gap-2 rounded-xl py-1.5 pr-2 text-left font-display text-sm font-bold text-ink hover:bg-pop-yellow/25"
               style={{ paddingLeft: `${depth * 0.9 + 0.5}rem` }}
             >
               <svg viewBox="0 0 12 12" aria-hidden="true" className={`size-3 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}>
                 <path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
+              <span aria-hidden="true" className="block size-4 shrink-0 [&>svg]:size-full">
+                {ICONS.folder}
+              </span>
               <span className="break-all">{dir.name}</span>
             </button>
             {open && renderDir(dir, depth + 1)}
@@ -389,13 +526,22 @@ function Tree({ files, selectedId, onOpen }: { files: GuideFile[]; selectedId: s
               ref={current ? currentRow : undefined}
               onClick={() => onOpen(file.id)}
               aria-current={current ? 'true' : undefined}
-              className={`block w-full rounded-xl py-1.5 pr-2 text-left ${current ? 'bg-ink text-paper' : 'hover:bg-surface'}`}
-              style={{ paddingLeft: `${depth * 0.9 + 1.75}rem` }}
+              className={`block w-full rounded-xl py-2 pr-2 text-left transition-transform duration-200 ${
+                current ? 'bg-ink text-paper' : 'hover:translate-x-1 hover:bg-surface'
+              }`}
+              style={{ paddingLeft: `${depth * 0.9 + 0.75}rem` }}
             >
-              <span className={`block font-mono text-sm break-all ${current ? 'font-semibold' : 'text-ink'}`}>
-                {file.path.slice(file.path.lastIndexOf('/') + 1)}
+              <span className="flex items-center gap-2">
+                <KindBadge path={file.path} />
+                <span className={`min-w-0 flex-1 font-mono text-sm font-semibold break-all ${current ? '' : 'text-ink'}`}>
+                  {file.path.slice(file.path.lastIndexOf('/') + 1)}
+                </span>
+                {/* 被很多文件用到的"公共零件"，在目录里就标出来 */}
+                {file.usedBy.length >= 3 && (
+                  <span className="shrink-0 rounded-full bg-pop-blue px-2 py-0.5 text-[10px] font-bold text-ink">{file.usedBy.length} 处在用</span>
+                )}
               </span>
-              <span className={`line-clamp-2 block text-xs ${current ? 'text-paper/80' : 'text-muted'}`}>
+              <span className={`mt-0.5 line-clamp-2 block text-xs ${current ? 'text-paper/85' : 'text-muted'}`}>
                 {file.purpose ?? 'AI 没有读这个文件的内容'}
               </span>
             </button>
@@ -445,6 +591,8 @@ function FileDetail({ projectId, file, onOpen }: { projectId: string; file: Guid
   }
 
   const slash = file.path.lastIndexOf('/')
+  const kind = fileKind(file.path)
+  const [lead, rest] = splitLead(file.purpose ?? '')
   return (
     <motion.article
       ref={top}
@@ -453,56 +601,104 @@ function FileDetail({ projectId, file, onOpen }: { projectId: string; file: Guid
       animate={{ opacity: 1, y: 0 }}
       transition={spring}
     >
-      <header className="rounded-card bg-surface p-6 sm:p-8">
-        <p className="font-mono text-sm break-all text-muted">{slash === -1 ? '项目根目录' : file.path.slice(0, slash + 1)}</p>
-        <h2 className="mt-1 font-mono text-2xl font-bold break-all text-ink sm:text-3xl">{file.path.slice(slash + 1)}</h2>
-        <p className="mt-1 text-xs font-semibold text-muted">
-          {file.language} · {formatNumber(file.lineCount)} 行
+      <header className={`rounded-card p-6 sm:p-8 ${kind.tint}`}>
+        <div className="flex items-start gap-4">
+          <motion.span
+            className="shrink-0"
+            initial={reduce ? false : { scale: 0, rotate: -30 }}
+            animate={{ scale: 1, rotate: -6 }}
+            whileHover={reduce ? undefined : { rotate: 6, scale: 1.08 }}
+            transition={bouncy}
+          >
+            <KindBadge path={file.path} large />
+          </motion.span>
+          <div className="min-w-0">
+            <p className="font-mono text-sm break-all text-ink/70">{slash === -1 ? '项目根目录' : file.path.slice(0, slash + 1)}</p>
+            <h2 className="mt-0.5 font-mono text-3xl font-bold break-all text-ink sm:text-4xl">{file.path.slice(slash + 1)}</h2>
+          </div>
+        </div>
+
+        {/* 这个文件是干嘛的：整页最重要的一句话，字最大 */}
+        <p className="mt-5 font-display text-xl leading-snug font-bold text-ink sm:text-2xl">
+          {file.purpose ? (
+            <>
+              {lead && <span className="mr-2 rounded-lg bg-paper px-2 py-0.5">{lead}</span>}
+              <RichText text={rest} />
+            </>
+          ) : (
+            'AI 没有读这个文件的内容（它是空文件，或者是很大的数据文件）。下面仍然可以看代码和提问。'
+          )}
         </p>
-        <p className="mt-4 text-lg text-ink">
-          {file.purpose ?? 'AI 没有读这个文件的内容（它是空文件，或者是很大的数据文件）。下面仍然可以看代码和提问。'}
-        </p>
+
+        <ul className="mt-5 flex flex-wrap gap-2 text-xs font-bold text-ink">
+          <li className="rounded-full bg-paper px-3 py-1">{file.language}</li>
+          <li className="rounded-full bg-paper px-3 py-1">{formatNumber(file.lineCount)} 行</li>
+          <li className="rounded-full bg-pop-blue px-3 py-1">被 {file.usedBy.length} 个文件用到</li>
+          <li className="rounded-full bg-pop-green px-3 py-1">用到 {file.uses.length} 个文件</li>
+        </ul>
       </header>
 
       {file.keyParts.length > 0 && (
-        <section className="mt-10">
-          <h3 className="text-xl text-ink">里面最重要的几部分</h3>
-          <p className="mt-1 text-sm text-muted">点一下，下面的代码会跳到那里并选中它。</p>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+        <section className="mt-12">
+          <SectionTitle icon="sparkle" title="里面最重要的几部分" hint="点一下，下面的代码会跳到那里并选中它。" />
+          <ul className="mt-5 grid gap-3 sm:grid-cols-2">
             {file.keyParts.map((part, i) => (
-              <li key={`${part.name}-${part.startLine}-${i}`}>
+              <motion.li
+                key={`${part.name}-${part.startLine}-${i}`}
+                initial={reduce ? false : { opacity: 0, y: 18, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ ...spring, delay: reduce ? 0 : 0.08 + Math.min(i, 8) * 0.05 }}
+              >
                 <motion.button
                   type="button"
                   onClick={() => jumpTo({ start: part.startLine, end: Math.min(part.endLine, file.lineCount) })}
-                  whileHover={reduce ? undefined : { y: -2 }}
-                  whileTap={reduce ? undefined : { scale: 0.98 }}
-                  className="h-full w-full rounded-field border border-line bg-paper px-4 py-3 text-left hover:border-ink"
+                  whileHover={reduce ? undefined : { y: -4 }}
+                  whileTap={reduce ? undefined : { scale: 0.97 }}
+                  transition={bouncy}
+                  className="flex h-full w-full items-start gap-3 rounded-field border-2 border-line bg-paper px-4 py-3.5 text-left hover:border-ink"
                 >
-                  <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <span className="font-mono text-sm font-semibold break-all text-ink">{part.name}</span>
-                    <span className="shrink-0 text-xs text-muted">{rangeText(part.startLine, part.endLine)}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`flex size-8 shrink-0 items-center justify-center rounded-full font-display text-sm font-bold text-ink ${POP_CYCLE[i % POP_CYCLE.length]}`}
+                  >
+                    {i + 1}
                   </span>
-                  <span className="mt-1 block text-sm text-ink">{part.what}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <span className="font-mono text-base font-bold break-all text-ink">{part.name}</span>
+                      <span className="shrink-0 rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink">
+                        {rangeText(part.startLine, part.endLine)}
+                      </span>
+                    </span>
+                    <span className="mt-1 block text-sm text-ink">
+                      <RichText text={part.what} />
+                    </span>
+                  </span>
                 </motion.button>
-              </li>
+              </motion.li>
             ))}
           </ul>
         </section>
       )}
 
-      <section className="mt-10">
-        <h3 className="text-xl text-ink">它和哪些文件有联系</h3>
-        <p className="mt-1 mb-4 text-sm text-muted">
-          箭头指向"被用到"的那个文件。这些联系是从代码里的 import 语句读出来的，点一个文件可以跳过去看。
-        </p>
-        <RelationDiagram file={file} onOpen={onOpen} />
+      <section className="mt-12">
+        <SectionTitle
+          icon="nodes"
+          title="它和哪些文件有联系"
+          hint={'箭头指向"被用到"的那个文件。这些联系是从代码里的 import 语句读出来的，点一个文件可以跳过去看。'}
+        />
+        <div className="mt-5">
+          <RelationDiagram file={file} onOpen={onOpen} />
+        </div>
       </section>
 
-      <section id="file-code" className="mt-10 scroll-mt-4">
-        <h3 className="text-xl text-ink">代码</h3>
-        <p className="mt-1 mb-4 text-sm text-muted">
-          点行号选中一行，按住 Shift 再点另一行可以选一段，也可以直接用鼠标拖着选。在手机上点一下行号，再到下面的输入框里改"到第几行"。
-        </p>
+      <section id="file-code" className="mt-12 scroll-mt-4">
+        <SectionTitle
+          icon="brackets"
+          title="代码"
+          hint={'点行号选中一行，按住 Shift 再点另一行可以选一段，也可以直接用鼠标拖着选。在手机上点一下行号，再到下面的输入框里改"到第几行"。'}
+        />
+        <div className="mt-5" />
         {content.status === 'loading' && (
           <p role="status" className="text-sm text-muted">
             正在加载代码…
@@ -535,11 +731,37 @@ function FileDetail({ projectId, file, onOpen }: { projectId: string; file: Guid
   )
 }
 
+// 每个小节的标题：一个彩色小图形 + 大标题 + 一句说明
+function SectionTitle({ icon, title, hint }: { icon: ShapeKind; title: string; hint: string }) {
+  const reduce = useReducedMotion()
+  return (
+    <div>
+      <div className="flex items-center gap-3">
+        <motion.span
+          aria-hidden="true"
+          className="block size-9 shrink-0 [&>svg]:size-full"
+          initial={reduce ? false : { scale: 0, rotate: -40 }}
+          whileInView={{ scale: 1, rotate: 0 }}
+          viewport={{ once: true }}
+          transition={bouncy}
+        >
+          {ICONS[icon]}
+        </motion.span>
+        <h3 className="text-2xl text-ink sm:text-[1.75rem]">{title}</h3>
+      </div>
+      <p className="mt-2 text-sm text-muted">{hint}</p>
+    </div>
+  )
+}
+
 function rangeText(start: number, end: number): string {
   return start === end ? `第 ${start} 行` : `第 ${start}–${end} 行`
 }
 
 // ---------- 提问和回答 ----------
+
+// 现成的几种问法，点一下填进输入框
+const QUICK_QUESTIONS = ['这几行是什么意思？', '为什么要这样写？', '去掉这几行会怎样？', '答辩时老师可能怎么问？']
 
 function Questions({
   projectId,
@@ -563,6 +785,7 @@ function Questions({
   const [used, setUsed] = useState(file.limit.used)
   const full = used >= file.limit.max
   const tooMany = selection !== null && selection.end - selection.start + 1 > file.limit.maxLines
+  const reduce = useReducedMotion()
 
   // 行号输入框：键盘和读屏用户用它来选行，和在代码上点选是同一份状态
   const setLine = (which: 'start' | 'end', raw: string) => {
@@ -594,9 +817,23 @@ function Questions({
 
   return (
     <div className="mt-5">
-      <form onSubmit={submit} className="rounded-card border-2 border-ink bg-paper p-5 sm:p-6">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink">
-          <span className="font-display text-lg font-bold">问问这几行</span>
+      <form onSubmit={submit} className="rounded-card border-2 border-ink bg-pop-yellow/22 p-5 sm:p-6">
+        <div className="flex items-center gap-3">
+          <motion.span
+            aria-hidden="true"
+            className="block size-10 shrink-0 [&>svg]:size-full"
+            animate={reduce || !selection ? undefined : { rotate: [0, -10, 10, 0] }}
+            transition={{ duration: 0.5 }}
+            key={selection ? `${selection.start}-${selection.end}` : 'none'}
+          >
+            {ICONS.question}
+          </motion.span>
+          <div>
+            <h3 className="text-2xl text-ink">问问这几行</h3>
+            <p className="text-sm text-ink/75">看不懂就问。AI 会结合这个文件和相关文件来回答。</p>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-semibold text-ink">
           <label className="flex items-center gap-2">
             从第
             <input
@@ -606,7 +843,7 @@ function Questions({
               value={selection?.start ?? ''}
               onChange={(e) => setLine('start', e.target.value)}
               aria-label="选中的第一行"
-              className="w-20 rounded-xl border border-line-strong bg-paper px-2 py-1 text-center font-mono"
+              className="w-20 rounded-xl border-2 border-ink bg-paper px-2 py-1 text-center font-mono font-bold"
             />
             行
           </label>
@@ -619,11 +856,32 @@ function Questions({
               value={selection?.end ?? ''}
               onChange={(e) => setLine('end', e.target.value)}
               aria-label="选中的最后一行"
-              className="w-20 rounded-xl border border-line-strong bg-paper px-2 py-1 text-center font-mono"
+              className="w-20 rounded-xl border-2 border-ink bg-paper px-2 py-1 text-center font-mono font-bold"
             />
             行
           </label>
-          {!selection && <span className="text-muted">还没有选中代码</span>}
+          {!selection && <span className="rounded-full bg-paper px-3 py-1 font-normal text-muted">还没有选中代码</span>}
+        </div>
+
+        {/* 现成的问法：点一下填进输入框，可以再改 */}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-ink">不知道怎么问？</span>
+          {QUICK_QUESTIONS.map((q, i) => (
+            <motion.button
+              key={q}
+              type="button"
+              onClick={() => setQuestion(q)}
+              disabled={asking || full}
+              whileHover={reduce ? undefined : { y: -3, rotate: i % 2 === 0 ? -1.5 : 1.5 }}
+              whileTap={reduce ? undefined : { scale: 0.94 }}
+              transition={bouncy}
+              className={`rounded-full border-2 px-3 py-1 text-sm font-semibold text-ink disabled:opacity-60 ${
+                question === q ? 'border-ink bg-ink text-paper' : 'border-transparent bg-paper hover:border-ink'
+              }`}
+            >
+              {q}
+            </motion.button>
+          ))}
         </div>
 
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -640,7 +898,7 @@ function Questions({
               placeholder="不填就问：这几行是什么意思？"
               autoComplete="off"
               disabled={asking || full}
-              className="mt-1.5 w-full rounded-field border border-line-strong bg-paper px-4 py-3 text-ink placeholder:text-muted disabled:opacity-60"
+              className="mt-1.5 w-full rounded-field border-2 border-ink bg-paper px-4 py-3 text-ink placeholder:text-muted disabled:opacity-60"
             />
           </div>
           <PrimaryButton type="submit" disabled={asking || full || !selection || tooMany}>
@@ -648,9 +906,9 @@ function Questions({
           </PrimaryButton>
         </div>
 
-        <p className="mt-3 text-xs text-muted">
-          AI 会结合这个文件和相关文件来回答。已经问了 {used} / {file.limit.max} 个问题。
-          {full && '这个项目的提问次数已经用完了，下面仍然可以看之前的回答。'}
+        <p className="mt-3 text-xs text-ink/75">
+          这个项目已经问了 <strong className="font-bold text-ink">{used}</strong> / {file.limit.max} 个问题。
+          {full && '提问次数已经用完了，下面仍然可以看之前的回答。'}
         </p>
         {tooMany && (
           <p role="alert" className="mt-2 text-sm font-medium text-danger">
@@ -666,6 +924,12 @@ function Questions({
 
       <div aria-live="polite">
         {asking && <Thinking />}
+        {answers.length > 0 && (
+          <h3 className="mt-10 flex items-center gap-2.5 text-2xl text-ink">
+            问过的问题
+            <span className="rounded-full bg-pop-yellow px-2.5 py-0.5 font-sans text-xs font-bold text-ink">{answers.length}</span>
+          </h3>
+        )}
         <AnimatePresence initial={false}>
           {answers.map((a) => (
             <AnswerCard key={a.id} answer={a} onJump={onJump} onOpen={onOpen} />
@@ -680,13 +944,13 @@ function Questions({
 function Thinking() {
   const reduce = useReducedMotion()
   return (
-    <div role="status" className="mt-4 flex items-center gap-3 rounded-card bg-surface p-5 text-sm text-muted">
+    <div role="status" className="mt-4 flex items-center gap-3 rounded-card bg-pop-blue/12 p-5 font-display text-base font-bold text-ink">
       <span className="flex gap-1.5" aria-hidden="true">
         {['bg-pop-blue', 'bg-pop-yellow', 'bg-pop-coral'].map((color, i) => (
           <motion.span
             key={color}
-            className={`size-2.5 rounded-full ${color}`}
-            animate={reduce ? undefined : { y: [0, -6, 0] }}
+            className={`size-3 rounded-full ${color}`}
+            animate={reduce ? undefined : { y: [0, -8, 0] }}
             transition={{ duration: 0.7, repeat: Infinity, delay: i * 0.12, ease: 'easeInOut' }}
           />
         ))}
@@ -706,66 +970,123 @@ function AnswerCard({
   onOpen: (fileId: string) => void
 }) {
   const reduce = useReducedMotion()
+  // 第一句话就是结论，单独放大；后面的内容每两句分一段，不堆成一整块
+  const [headline, ...others] = splitSentences(answer.answer)
+  const paragraphs: string[] = []
+  for (let i = 0; i < others.length; i += 2) paragraphs.push(others.slice(i, i + 2).join(''))
   return (
     <motion.article
       layout={reduce ? false : 'position'}
-      initial={reduce ? false : { opacity: 0, y: 16, scale: 0.98 }}
+      initial={reduce ? false : { opacity: 0, y: 24, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={spring}
-      className="mt-4 rounded-card bg-surface p-5 sm:p-6"
+      className="mt-4 overflow-hidden rounded-card border-2 border-ink bg-paper"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <LineChip start={answer.startLine} end={answer.endLine} onJump={onJump} strong />
-        <h4 className="font-display text-lg font-bold text-ink">{answer.question}</h4>
-      </div>
-      <p className="mt-3 text-ink">{answer.answer}</p>
-
-      {answer.lines.length > 0 && (
-        <ol className="mt-4 space-y-2">
-          {answer.lines.map((l) => (
-            <li key={`${l.startLine}-${l.endLine}`} className="flex flex-col gap-1.5 rounded-field bg-paper p-3 sm:flex-row sm:items-start sm:gap-3">
-              <LineChip start={l.startLine} end={l.endLine} onJump={onJump} />
-              <span className="text-sm text-ink">{l.note}</span>
-            </li>
-          ))}
-        </ol>
-      )}
-
-      {answer.related.length > 0 && (
-        <div className="mt-4">
-          <p className="text-sm font-semibold text-ink">还可以去看</p>
-          <ul className="mt-2 space-y-2">
-            {answer.related.map((r) => (
-              <li key={r.path} className="text-sm">
-                {r.fileId ? (
-                  <button type="button" onClick={() => onOpen(r.fileId!)} className="link-underline font-mono break-all">
-                    {r.path}
-                  </button>
-                ) : (
-                  <span className="font-mono font-semibold break-all text-ink">{r.path}</span>
-                )}
-                <span className="ml-2 text-muted">{r.why}</span>
-              </li>
-            ))}
-          </ul>
+      <header className="flex items-start gap-3 bg-pop-blue/14 px-5 py-4 sm:px-6">
+        <span aria-hidden="true" className="mt-0.5 block size-8 shrink-0 [&>svg]:size-full">
+          {ICONS.question}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h4 className="font-display text-xl leading-snug font-bold text-ink">{answer.question}</h4>
+          <div className="mt-2">
+            <LineChip start={answer.startLine} end={answer.endLine} onJump={onJump} color="bg-pop-yellow" />
+          </div>
         </div>
-      )}
-      <p className="mt-4 text-xs text-muted">由 {answer.model} 回答。AI 也可能讲错，可以点行号对照代码核对。</p>
+      </header>
+
+      <div className="p-5 sm:p-6">
+        {headline && (
+          <p className="font-display text-xl leading-relaxed font-bold text-ink">
+            <RichText text={headline} />
+          </p>
+        )}
+        {paragraphs.map((text, i) => (
+          <p key={i} className="mt-3 text-ink">
+            <RichText text={text} />
+          </p>
+        ))}
+
+        {answer.lines.length > 0 && (
+          <div className="mt-6">
+            <p className="font-display text-base font-bold text-ink">一段一段看</p>
+            <ol className="mt-3 space-y-2.5">
+              {answer.lines.map((l, i) => (
+                <motion.li
+                  key={`${l.startLine}-${l.endLine}`}
+                  className="flex items-start gap-3 rounded-field bg-surface p-3.5"
+                  initial={reduce ? false : { opacity: 0, x: -14 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ ...spring, delay: reduce ? 0 : 0.1 + i * 0.06 }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`flex size-7 shrink-0 items-center justify-center rounded-full font-display text-sm font-bold text-ink ${POP_CYCLE[i % POP_CYCLE.length]}`}
+                  >
+                    {i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <LineChip start={l.startLine} end={l.endLine} onJump={onJump} color="bg-paper" />
+                    <p className="mt-1.5 text-sm text-ink">
+                      <RichText text={l.note} />
+                    </p>
+                  </div>
+                </motion.li>
+              ))}
+            </ol>
+          </div>
+        )}
+
+        {answer.related.length > 0 && (
+          <div className="mt-6">
+            <p className="font-display text-base font-bold text-ink">还可以去看</p>
+            <ul className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              {answer.related.map((r) => (
+                <li key={r.path}>
+                  <motion.button
+                    type="button"
+                    disabled={!r.fileId}
+                    onClick={() => r.fileId && onOpen(r.fileId)}
+                    whileHover={reduce || !r.fileId ? undefined : { y: -3 }}
+                    whileTap={reduce || !r.fileId ? undefined : { scale: 0.97 }}
+                    transition={bouncy}
+                    className="h-full w-full rounded-field border-2 border-transparent bg-pop-green/16 p-3.5 text-left enabled:hover:border-ink"
+                  >
+                    <span className="flex items-center gap-2">
+                      <KindBadge path={r.path} />
+                      <span className="min-w-0 flex-1 font-mono text-sm font-bold break-all text-ink">{r.path}</span>
+                      {r.fileId && (
+                        <span aria-hidden="true" className="font-bold text-ink">
+                          →
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-1.5 block text-sm text-ink">{r.why}</span>
+                  </motion.button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <p className="mt-5 text-xs text-muted">由 {answer.model} 回答。AI 也可能讲错，可以点行号对照代码核对。</p>
+      </div>
     </motion.article>
   )
 }
 
 // 行号标签：点一下，代码跳到那里并选中
-function LineChip({ start, end, onJump, strong = false }: { start: number; end: number; onJump: (range: LineRange) => void; strong?: boolean }) {
+function LineChip({ start, end, onJump, color }: { start: number; end: number; onJump: (range: LineRange) => void; color: string }) {
+  const reduce = useReducedMotion()
   return (
-    <button
+    <motion.button
       type="button"
       onClick={() => onJump({ start, end })}
-      className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap ${
-        strong ? 'bg-pop-yellow text-ink' : 'bg-surface text-ink hover:bg-surface-strong'
-      }`}
+      whileHover={reduce ? undefined : { scale: 1.06 }}
+      whileTap={reduce ? undefined : { scale: 0.94 }}
+      transition={bouncy}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full border-2 border-ink px-3 py-0.5 text-xs font-bold whitespace-nowrap text-ink ${color}`}
     >
       {rangeText(start, end)}
-    </button>
+      <span aria-hidden="true">↑</span>
+    </motion.button>
   )
 }

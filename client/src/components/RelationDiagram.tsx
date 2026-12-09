@@ -72,7 +72,7 @@ function LinkList({
   side: 'usedBy' | 'uses'
   onOpen: (fileId: string) => void
 }) {
-  const color = side === 'usedBy' ? 'bg-pop-blue/20' : 'bg-pop-green/25'
+  const color = side === 'usedBy' ? 'bg-pop-blue/25' : 'bg-pop-green/30'
   return (
     <div>
       <h4 className="flex items-center gap-2 text-sm font-semibold text-ink">
@@ -141,8 +141,8 @@ function Diagram({
   const right = slots(file.uses, showAll, '它没有用到其他文件')
   const rows = Math.max(left.length, right.length)
   const bodyH = rows * NODE_H + (rows - 1) * GAP
-  const H = TOP + Math.max(bodyH, 64) + 6
-  const centerY = TOP + Math.max(bodyH, 64) / 2
+  const H = TOP + Math.max(bodyH, 76) + 6
+  const centerY = TOP + Math.max(bodyH, 76) / 2
   // 每一边在竖直方向上居中摆放
   const yOf = (count: number, i: number) => centerY - (count * NODE_H + (count - 1) * GAP) / 2 + i * (NODE_H + GAP)
 
@@ -162,8 +162,8 @@ function Diagram({
       // 连线：左边的文件 → 中间；中间 → 右边的文件
       const path =
         side === 'usedBy'
-          ? `M ${SIDE_W} ${mid} C ${SIDE_W + 45} ${mid}, ${CENTER_X - 50} ${centerY}, ${CENTER_X - 8} ${centerY}`
-          : `M ${CENTER_X + CENTER_W} ${centerY} C ${CENTER_X + CENTER_W + 45} ${centerY}, ${RIGHT_X - 50} ${mid}, ${RIGHT_X - 8} ${mid}`
+          ? `M ${SIDE_W} ${mid} C ${SIDE_W + 45} ${mid}, ${CENTER_X - 56} ${centerY}, ${CENTER_X - 14} ${centerY}`
+          : `M ${CENTER_X + CENTER_W + 6} ${centerY} C ${CENTER_X + CENTER_W + 45} ${centerY}, ${RIGHT_X - 50} ${mid}, ${RIGHT_X - 8} ${mid}`
       const delay = reduce ? 0 : 0.12 + i * 0.05
       const key = slot.kind === 'link' ? slot.link.fileId : slot.kind
 
@@ -190,12 +190,13 @@ function Diagram({
             <motion.path
               d={path}
               fill="none"
-              stroke="var(--color-ink)"
-              strokeWidth={1.8}
+              stroke={color}
+              strokeWidth={2.4}
+              strokeLinecap="round"
               strokeDasharray={ai ? '5 5' : undefined}
-              markerEnd="url(#relation-arrow)"
+              markerEnd={`url(#relation-arrow-${side})`}
               initial={reduce ? false : { pathLength: 0, opacity: 0 }}
-              animate={{ pathLength: 1, opacity: ai ? 0.45 : 0.75 }}
+              animate={{ pathLength: 1, opacity: ai ? 0.6 : 1 }}
               transition={{ duration: reduce ? 0 : 0.45, delay, ease: 'easeOut' }}
             />
           )}
@@ -221,7 +222,7 @@ function Diagram({
               height={NODE_H}
               rx={14}
               fill={isLink ? color : 'var(--color-surface)'}
-              fillOpacity={isLink ? 0.22 : 1}
+              fillOpacity={isLink ? 0.3 : 1}
               stroke={isLink ? color : 'var(--color-line-strong)'}
               strokeWidth={1.5}
               strokeDasharray={ai ? '5 4' : undefined}
@@ -249,8 +250,12 @@ function Diagram({
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="group" aria-label={`${file.path} 和其他文件的引用关系图`}>
       <defs>
-        <marker id="relation-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--color-ink)" />
+        {/* 箭头和连线同色：蓝色是"谁用到了它"，绿色是"它用到了谁" */}
+        <marker id="relation-arrow-usedBy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--color-pop-blue)" />
+        </marker>
+        <marker id="relation-arrow-uses" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--color-pop-green)" />
         </marker>
       </defs>
 
@@ -273,6 +278,8 @@ function Diagram({
         transition={{ type: 'spring', stiffness: 380, damping: 20 }}
         style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
       >
+        {/* 黄色的底垫让中间这个文件更跳 */}
+        <rect x={CENTER_X - 6} y={centerY - 36} width={CENTER_W + 12} height={72} rx={24} fill="var(--color-pop-yellow)" />
         <rect x={CENTER_X} y={centerY - 30} width={CENTER_W} height={60} rx={18} fill="var(--color-ink)" />
         <text x={W / 2} y={centerY - 3} textAnchor="middle" fontSize={14} fontWeight={700} fill="var(--color-paper)" fontFamily="var(--font-mono)">
           {clip(baseName(file.path), 22, 'start')}

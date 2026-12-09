@@ -20,7 +20,7 @@ const PAGE = 2000 // 很长的文件先显示这么多行，点按钮再多显�
 const HIGHLIGHT_MAX_LINES = 3000 // 再长的文件就不上色了，免得浏览器卡
 
 // 选中行的底色：点缀黄和白色混在一起。必须是不透明的颜色，因为行号那一列是"粘"在左边的，要盖住滚过去的代码
-const SELECTED_BG = 'color-mix(in srgb, var(--color-pop-yellow) 32%, white)'
+const SELECTED_BG = 'color-mix(in srgb, var(--color-pop-yellow) 38%, white)'
 
 // 整个文件的代码，带行号和高亮，可以选中几行：
 //   - 点行号选一行，按住 Shift 再点另一行选一段
@@ -76,6 +76,22 @@ export function CodeViewer({ path, lines, selection, onSelect, reveal }: Props) 
 
   return (
     <div className="overflow-hidden rounded-card border border-line-strong/50 bg-paper">
+      {/* 顶栏：三个彩色圆点、文件名、现在选中了哪几行 */}
+      <div className="flex items-center gap-3 border-b border-line bg-surface px-5 py-2.5">
+        <span aria-hidden="true" className="flex shrink-0 gap-1.5">
+          <span className="size-3 rounded-full bg-pop-coral" />
+          <span className="size-3 rounded-full bg-pop-yellow" />
+          <span className="size-3 rounded-full bg-pop-green" />
+        </span>
+        <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold text-ink">{path}</span>
+        {selection ? (
+          <span className="shrink-0 rounded-full bg-pop-yellow px-3 py-0.5 text-xs font-bold text-ink">
+            已选中 {selection.start === selection.end ? `第 ${selection.start} 行` : `第 ${selection.start}–${selection.end} 行`}
+          </span>
+        ) : (
+          <span className="hidden shrink-0 text-xs text-muted sm:inline">点行号开始选</span>
+        )}
+      </div>
       {/* 代码比框宽或太长时在框里滚动；tabIndex 让键盘也能滚 */}
       <div
         ref={scroller}
