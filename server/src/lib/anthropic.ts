@@ -12,6 +12,9 @@ export const MODELS = {
   locate: "claude-haiku-5-5", // 大项目里先挑出和某个功能相关的文件
   trace: "claude-sonnet-5-5", // 功能链路追踪：需要跨文件推理
   question: "claude-haiku-5-5", // 回答"这几行代码是什么意思"：属于逐文件讲解
+  concepts: "claude-haiku-5-5", // 概念清单：列出项目涉及的知识点
+  quiz: "claude-haiku-5-5", // 针对代码出选择题
+  defense: "claude-sonnet-5-5", // 答辩模拟：准备话题、评价回答、追问，需要跨文件推理
 } as const;
 
 // README 约束：单次请求不超过 10 万 token。平时按 8 万来装，留出余量。
@@ -89,7 +92,23 @@ export async function askJson<Schema extends z.ZodType>(
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
   });
-  const message = await stream.finalMessage();
+  // 记下模型为什么停下来。输出被截断时 JSON 不完整，SDK 在 finalMessage() 里解析会直接抛错，
+  // 那时已经拿不到 message 了，所以要在这里提前记下来，才能告诉用户真正的原因
+  let stopReason: string | null = null;
+  stream.on("streamEvent", (event) => {
+    if (event.type === "message_delta") stopReason = event.delta.stop_reason;
+  });
+  let message;
+  try {
+    message = await stream.finalMessage();
+  } catch (err) {
+    if (stopReason === "max_tokens") throw new AiError("AI 的回答太长被截断了，请重试");
+    if (stopReason === "refusal") throw new AiError("AI 拒绝分析这份代码，可以换一个项目试试");
+    if (err instanceof Error && err.message.startsWith("Failed to parse structured output")) {
+      throw new AiError("AI 返回的内容格式不对，请重试");
+    }
+    throw err;
+  }
   const usage: AiUsage = {
     inputTokens: message.usage.input_tokens,
     outputTokens: message.usage.output_tokens,

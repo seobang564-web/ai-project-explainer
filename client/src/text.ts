@@ -14,3 +14,8 @@ export function splitSentences(text: string): string[] {
     .map((s) => s.trim())
     .filter((s) => s !== '')
 }
+
+// 行号范围的说法：第 12 行 / 第 12–30 行
+export function rangeText(start: number, end: number): string {
+  return start === end ? `第 ${start} 行` : `第 ${start}–${end} 行`
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import {
   ApiError,
@@ -24,7 +24,7 @@ import { RichText } from '../components/RichText'
 import { SHAPES as ICONS, type ShapeKind } from '../components/Shapes'
 import { fileKind, POP_CYCLE } from '../fileKinds'
 import { formatNumber } from '../format'
-import { splitLead, splitSentences } from '../text'
+import { rangeText, splitLead, splitSentences } from '../text'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
 const bouncy = { type: 'spring', stiffness: 420, damping: 16 } as const
@@ -55,6 +55,9 @@ export function FilesPage() {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
+  // 从概念清单、出题、答辩模拟点"去看讲解"进来时，链接直接指向某个文件。
+  // 这时如果文件讲解还没生成过，也自动开始生成，生成好以后会直接打开那个文件
+  const cameForFile = useRef(fileId !== undefined)
 
   const start = useCallback(async () => {
     setStarting(true)
@@ -75,7 +78,7 @@ export function FilesPage() {
       .then(([project, result]) => {
         if (cancelled) return
         setState({ status: 'ready', projectName: project.project.name, guide: result.guide })
-        if (autoStart && result.guide === null) void start()
+        if ((autoStart || cameForFile.current) && result.guide === null) void start()
       })
       .catch((err: unknown) => {
         if (cancelled) return
@@ -560,14 +563,26 @@ type ContentState = { status: 'loading' } | { status: 'error'; message: string }
 function FileDetail({ projectId, file, onOpen }: { projectId: string; file: GuideFile; onOpen: (fileId: string) => void }) {
   const reduce = useReducedMotion()
   const [content, setContent] = useState<ContentState>({ status: 'loading' })
-  const [selection, setSelection] = useState<LineRange | null>(null)
-  const [reveal, setReveal] = useState<{ line: number; nonce: number } | null>(null)
+  // 从概念清单、出题、答辩模拟跳过来时，链接里带着 ?lines=12-30：一打开就选中那几行，代码加载好后滚到那里
+  const [searchParams] = useSearchParams()
+  const [linked] = useState(() => parseLinesParam(searchParams.get('lines')))
+  const [selection, setSelection] = useState<LineRange | null>(linked)
+  const [reveal, setReveal] = useState<{ line: number; nonce: number } | null>(linked ? { line: linked.start, nonce: 1 } : null)
 
   useEffect(() => {
     let cancelled = false
     getFileContent(projectId, file.id)
       .then(({ file: loaded }) => {
-        if (!cancelled) setContent({ status: 'ready', file: loaded })
+        if (cancelled) return
+        setContent({ status: 'ready', file: loaded })
+        if (linked && loaded.lineCount > 0) {
+          // 行号超出文件范围时拉回来
+          const start = Math.min(linked.start, loaded.lineCount)
+          const end = Math.min(Math.max(linked.end, start), loaded.lineCount)
+          setSelection({ start, end })
+          setReveal({ line: start, nonce: 2 })
+          requestAnimationFrame(() => document.getElementById('file-code')?.scrollIntoView({ block: 'start' }))
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setContent({ status: 'error', message: err instanceof ApiError ? err.message : '代码加载失败，请刷新重试' })
@@ -575,7 +590,7 @@ function FileDetail({ projectId, file, onOpen }: { projectId: string; file: Guid
     return () => {
       cancelled = true
     }
-  }, [projectId, file.id])
+  }, [projectId, file.id, linked])
 
   // 从关系图或回答里跳到这个文件时，页面可能正停在上一个文件的中间：滚回这个文件的开头
   const top = useRef<HTMLElement>(null)
@@ -754,8 +769,12 @@ function SectionTitle({ icon, title, hint }: { icon: ShapeKind; title: string; h
   )
 }
 
-function rangeText(start: number, end: number): string {
-  return start === end ? `第 ${start} 行` : `第 ${start}–${end} 行`
+// 解析链接里的 ?lines=12-30（或 ?lines=12）
+function parseLinesParam(value: string | null): LineRange | null {
+  const match = value ? /^(\d+)(?:-(\d+))?$/.exec(value) : null
+  if (!match) return null
+  const start = Math.max(1, Number(match[1]))
+  return { start, end: Math.max(start, Number(match[2] ?? match[1])) }
 }
 
 // ---------- 提问和回答 ----------

@@ -40,6 +40,9 @@ model Project {
   features     FeatureTrace[]
   fileGuide    FileGuide?
   questions    FileQuestion[]
+  conceptList  ConceptList?
+  quizRounds   QuizRound[]
+  defenses     DefenseSession[]
 
   // 同一个用户重复导入同一份代码时，直接返回已有项目
   @@unique([userId, contentHash])
@@ -166,4 +169,109 @@ model FileQuestion {
 
   @@index([fileId])
   @@index([projectId])
+}
+
+// "概念清单"：这个项目涉及哪些知识点（如 JWT、ORM、状态管理），每个知识点出现在代码的哪里。
+// 一个项目只生成一次。
+model ConceptList {
+  id           String   @id @default(cuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "running" 生成中 / "done" 完成 / "failed" 失败
+  stage        String   @default("") // 生成到哪一步了
+  content      String? // JSON：{ concepts: [{ name, category, level, what, inProject, askedLike, refs }] }
+  coverage     String? // JSON：AI 读了全部代码还是文件摘要、丢弃和纠正了多少处代码定位
+  error        String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// "针对代码出题"的一组题（一次出 5 道）。这里记录出题这件事的状态，题目在 QuizQuestion 表里。
+model QuizRound {
+  id           String         @id @default(cuid())
+  projectId    String
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  index        Int // 第几组（从 1 开始）
+  status       String // "running" 出题中 / "done" 完成 / "failed" 失败
+  stage        String         @default("")
+  coverage     String? // JSON：AI 这次读了哪些文件、丢弃了多少道代码位置对不上的题
+  error        String?
+  inputTokens  Int            @default(0)
+  outputTokens Int            @default(0)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  questions    QuizQuestion[]
+
+  @@unique([projectId, index])
+}
+
+// 一道选择题。题目指向学生自己代码里的一小段（文件 + 行号，已经核对过）。
+// 正确答案和讲解在学生作答之前不会发给前端。
+model QuizQuestion {
+  id           String    @id @default(cuid())
+  roundId      String
+  round        QuizRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  projectId    String // 冗余存一份，方便按项目统计
+  index        Int // 这一组里的第几题（从 0 开始）
+  kind         String // 题型：remove 删掉会怎样 / change 改掉会怎样 / purpose 这段是干嘛的 / flow 执行顺序和数据去向
+  question     String
+  options      String // JSON：四个选项
+  correctIndex Int
+  explanation  String // 为什么选这个
+  refPath      String
+  refStart     Int
+  refEnd       Int
+  chosenIndex  Int? // 学生选的答案；还没作答时为空
+  answeredAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([roundId])
+  @@index([projectId])
+}
+
+// 一场答辩模拟。开始时 AI 准备好几个话题（plan），之后一问一答，答完一问再出下一问。
+model DefenseSession {
+  id           String        @id @default(cuid())
+  projectId    String
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "preparing" 准备话题中 / "active" 进行中 / "finished" 结束 / "failed" 准备失败
+  stage        String        @default("") // 准备到哪一步了
+  error        String? // 准备失败的原因
+  plan         String // JSON：事先准备的话题 [{ topic, question, expected, ref }]
+  planCursor   Int           @default(0) // 下一个还没问的话题是第几个
+  closing      String        @default("") // 结束时老师的总评
+  model        String        @default("")
+  coverage     String? // JSON：准备话题时 AI 读了全部代码还是文件摘要
+  inputTokens  Int           @default(0)
+  outputTokens Int           @default(0)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  turns        DefenseTurn[]
+
+  @@index([projectId])
+}
+
+// 答辩模拟里的一问一答
+model DefenseTurn {
+  id         String         @id @default(cuid())
+  sessionId  String
+  session    DefenseSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  index      Int // 第几问（从 0 开始）
+  topic      String // 这一问考的是什么，几个字
+  followUp   Boolean        @default(false) // 是不是接着上一问的追问
+  question   String
+  expected   String // JSON：答到哪几点算答对（只给 AI 评分用，作答前不发给前端）
+  refPath    String? // 这一问对应的代码位置；没有对应代码时为空
+  refStart   Int?
+  refEnd     Int?
+  answer     String? // 学生的回答；还没答时为空
+  verdict    String? // "good" 答对 / "partial" 不完整 / "wrong" 答错 / "skipped" 答不上来
+  feedback   String         @default("") // 老师的点评
+  keyPoints  String         @default("[]") // JSON：这一问的要点（作答后才显示）
+  createdAt  DateTime       @default(now())
+  answeredAt DateTime?
+
+  @@unique([sessionId, index])
 }

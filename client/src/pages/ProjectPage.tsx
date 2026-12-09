@@ -103,6 +103,9 @@ function ProjectView({ project, cached }: { project: ProjectDetail; cached: bool
       <OverviewEntry project={project} />
       <FeaturesEntry project={project} />
       <FilesEntry project={project} />
+      <ConceptsEntry project={project} />
+      <QuizEntry project={project} />
+      <DefenseEntry project={project} />
 
       <Section title="用了哪些语言" delay={0.1}>
         <LanguageBar project={project} colors={languageColors} />
@@ -278,6 +281,142 @@ function FilesEntry({ project }: { project: ProjectDetail }) {
         </Link>
       </motion.div>
     </motion.section>
+  )
+}
+
+// 概念清单、出题、答辩模拟三个入口长得一样，共用这一个卡片
+function EntryCard({
+  label,
+  text,
+  button,
+  to,
+  autoStart,
+  color,
+  delay,
+  icon,
+}: {
+  label: string
+  text: string
+  button: string
+  to: string
+  autoStart: boolean
+  color: string
+  delay: number
+  icon: ReactNode
+}) {
+  const reduce = useReducedMotion()
+  return (
+    <motion.section
+      aria-label={label}
+      className="mt-4 flex flex-col gap-5 rounded-card border-2 border-ink bg-paper p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8"
+      initial={reduce ? false : { opacity: 0, y: 24 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ ...spring, delay: reduce ? 0 : delay }}
+    >
+      <div className="flex items-start gap-4">
+        <span aria-hidden="true" className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${color}`}>
+          <svg viewBox="0 0 28 28" className="size-7" fill="none" stroke="var(--color-ink)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            {icon}
+          </svg>
+        </span>
+        <div>
+          <h2 className="text-2xl text-ink">{label}</h2>
+          <p className="mt-1 max-w-xl text-sm text-muted">{text}</p>
+        </div>
+      </div>
+      <motion.div
+        className="shrink-0"
+        whileHover={{ scale: 1.05 }}
+        whileTap={{ scale: 0.94 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 20 }}
+      >
+        <Link to={to} state={autoStart ? { autoStart: true } : undefined} className="inline-block rounded-full bg-ink px-6 py-3 font-semibold text-paper">
+          {button}
+        </Link>
+      </motion.div>
+    </motion.section>
+  )
+}
+
+// 概念清单入口：项目涉及哪些知识点，每个知识点在代码的哪里
+const CONCEPTS_ENTRY = {
+  none: { text: '这个项目涉及哪些知识点（比如 JWT、ORM、状态管理），每个知识点是什么、出现在代码的哪里。', button: '生成概念清单' },
+  running: { text: 'AI 正在找这个项目的知识点，可以进去看进度。', button: '查看进度' },
+  done: { text: '知识点已经列好了，每个都能点到代码里对应的位置。', button: '查看概念清单' },
+  failed: { text: '上次生成失败了，可以进去重试。', button: '去重试' },
+} as const
+
+function ConceptsEntry({ project }: { project: ProjectDetail }) {
+  const status = project.conceptListStatus ?? 'none'
+  const entry = CONCEPTS_ENTRY[status]
+  return (
+    <EntryCard
+      label="概念清单"
+      text={entry.text}
+      button={entry.button}
+      to={`/projects/${project.id}/concepts`}
+      autoStart={status === 'none'}
+      color="bg-pop-purple"
+      delay={0.2}
+      icon={
+        <>
+          <path d="M5 7h3M5 14h3M5 21h3" />
+          <path d="M12 7h11M12 14h11M12 21h7" />
+        </>
+      }
+    />
+  )
+}
+
+// 出题入口：基于自己的代码做选择题
+function QuizEntry({ project }: { project: ProjectDetail }) {
+  const started = project.quizRoundCount > 0
+  return (
+    <EntryCard
+      label="针对代码出题"
+      text={
+        started
+          ? `已经出过 ${project.quizRoundCount} 组题。可以接着做，或者再出一组。`
+          : 'AI 指着你自己的代码出选择题，比如“删掉这几行会发生什么”。选完马上知道对错和原因。'
+      }
+      button={started ? '继续做题' : '出第一组题'}
+      to={`/projects/${project.id}/quiz`}
+      autoStart={!started}
+      color="bg-pop-yellow"
+      delay={0.25}
+      icon={
+        <>
+          <rect x="4" y="4" width="20" height="20" rx="5" />
+          <path d="M9.5 14.5l3 3 6-7" />
+        </>
+      }
+    />
+  )
+}
+
+// 答辩模拟入口：AI 扮演老师连续追问
+function DefenseEntry({ project }: { project: ProjectDetail }) {
+  const started = project.defenseCount > 0
+  return (
+    <EntryCard
+      label="答辩模拟"
+      text={
+        started
+          ? `已经开过 ${project.defenseCount} 场。可以继续没答完的那一场、回看点评，或者再来一场。`
+          : 'AI 扮演答辩老师连续追问，你打字回答。答不上来时给你要点，并带你回到对应代码的讲解。'
+      }
+      button={started ? '进入答辩模拟' : '去答辩'}
+      to={`/projects/${project.id}/defense`}
+      autoStart={false}
+      color="bg-pop-pink"
+      delay={0.3}
+      icon={
+        <>
+          <path d="M5 6.5h13a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-6l-4.5 4v-4H5a0 0 0 0 1 0 0z" />
+          <path d="M9.5 12h7" />
+        </>
+      }
+    />
   )
 }
 

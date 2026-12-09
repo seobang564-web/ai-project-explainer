@@ -5,9 +5,12 @@ import multer from "multer";
 import { authRouter } from "./routes/auth";
 import { projectsRouter } from "./routes/projects";
 import { ImportError } from "./services/importer";
+import { markInterruptedConcepts } from "./services/concepts";
+import { markInterruptedDefenses } from "./services/defense";
 import { markInterruptedFeatures } from "./services/features";
 import { markInterruptedGuides } from "./services/guide";
 import { markInterruptedOverviews } from "./services/overview";
+import { markInterruptedQuizzes } from "./services/quiz";
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 3001);
@@ -49,6 +52,9 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 await markInterruptedOverviews();
 await markInterruptedFeatures();
 await markInterruptedGuides();
+await markInterruptedConcepts();
+await markInterruptedQuizzes();
+await markInterruptedDefenses();
 
 app.listen(PORT, () => {
   console.log(`Server listening on http://localhost:${PORT}`);

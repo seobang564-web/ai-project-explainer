@@ -198,7 +198,7 @@ function fullMaterial(project: LoadedProject): string {
 }
 
 // 全部代码放得进一次请求就返回材料和 token 数，否则返回 null
-async function tryFullMaterial(
+export async function tryFullMaterial(
   project: LoadedProject,
   model: string,
   system: string,
@@ -213,7 +213,7 @@ async function tryFullMaterial(
 }
 
 // 用文件摘要当材料；摘要太多时逐级压缩，直到放得进一次请求
-async function summaryMaterial(
+export async function summaryMaterial(
   project: LoadedProject,
   summaries: Map<string, FileSummary>,
   listedOnly: LoadedFile[],

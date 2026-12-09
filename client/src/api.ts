@@ -118,6 +118,11 @@ export interface ProjectDetail extends ProjectSummary {
   featureListStatus: OverviewStatus | null
   // 文件讲解的状态：null 表示还没生成过
   fileGuideStatus: OverviewStatus | null
+  // 概念清单的状态：null 表示还没生成过
+  conceptListStatus: OverviewStatus | null
+  // 出过几组题、开过几场答辩模拟
+  quizRoundCount: number
+  defenseCount: number
   files: ProjectFile[]
 }
 
@@ -432,4 +437,193 @@ export function askFileQuestion(projectId: string, fileId: string, startLine: nu
     `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/questions`,
     { method: 'POST', body: JSON.stringify({ startLine, endLine, question }) },
   )
+}
+
+// ---------- 概念清单（AI 生成） ----------
+
+// 带文件 id 的代码位置：可以直接跳到文件讲解页的那几行
+export interface LinkedRef extends CodeRef {
+  fileId: string | null
+}
+
+export type ConceptCategory = 'language' | 'frontend' | 'backend' | 'database' | 'network' | 'security' | 'tooling' | 'other'
+
+export interface Concept {
+  name: string
+  category: ConceptCategory
+  // must：答辩很可能问到，必须能讲清楚；good：了解即可
+  level: 'must' | 'good'
+  what: string
+  inProject: string
+  askedLike: string
+  refs: (LinkedRef & { note: string })[]
+}
+
+export interface ConceptList {
+  status: OverviewStatus
+  // 生成中走到哪一步：reading / summarizing:1/2 / listing:full / checking:summary
+  stage: string
+  error: string | null
+  concepts: Concept[]
+  coverage: {
+    mode: 'full' | 'summary'
+    filesTotal: number
+    requestTokens: number
+    droppedRefs: number
+    adjustedRefs: number
+    droppedConcepts: number
+  } | null
+  inputTokens: number
+  outputTokens: number
+}
+
+export function getConcepts(projectId: string) {
+  return api<{ concepts: ConceptList | null }>(`/projects/${encodeURIComponent(projectId)}/concepts`)
+}
+
+// 开始生成概念清单（已经生成过或正在生成时，只返回当前状态）
+export function startConcepts(projectId: string) {
+  return api<{ concepts: ConceptList | null }>(`/projects/${encodeURIComponent(projectId)}/concepts`, { method: 'POST' })
+}
+
+// 文件讲解页的链接；带上行号的话，打开后会自动选中并滚到那几行
+export function fileLink(projectId: string, fileId: string, startLine?: number, endLine?: number): string {
+  const base = `/projects/${projectId}/files/${fileId}`
+  return startLine ? `${base}?lines=${startLine}-${endLine ?? startLine}` : base
+}
+
+// ---------- 针对代码出题 ----------
+
+export type QuizKind = 'remove' | 'change' | 'purpose' | 'flow'
+
+export interface QuizQuestion {
+  id: string
+  index: number
+  kind: QuizKind
+  question: string
+  options: string[]
+  ref: LinkedRef
+  // 后端按行号从原文件里取出来的代码（不是 AI 写的）
+  code: { language: string; lines: string[] } | null
+  // 选了第几个；还没作答时为 null
+  chosenIndex: number | null
+  // 作答之后才有
+  correctIndex: number | null
+  explanation: string | null
+}
+
+export interface QuizRound {
+  id: string
+  index: number
+  status: OverviewStatus
+  // 出题中走到哪一步：reading / writing:full / checking:picked
+  stage: string
+  error: string | null
+  coverage: { mode: 'full' | 'picked'; filesTotal: number; filesRead: number; requestTokens: number; droppedQuestions: number } | null
+  questions: QuizQuestion[]
+}
+
+export interface QuizResponse {
+  rounds: QuizRound[]
+  stats: { total: number; answered: number; correct: number }
+  // 最多出几组、已经出了几组、每组几题
+  limit: { max: number; used: number; perRound: number }
+}
+
+export function getQuiz(projectId: string) {
+  return api<QuizResponse>(`/projects/${encodeURIComponent(projectId)}/quiz`)
+}
+
+// 出新的一组题（正在出题时只返回当前状态；上一组失败了会重试那一组）
+export function startQuizRound(projectId: string) {
+  return api<QuizResponse>(`/projects/${encodeURIComponent(projectId)}/quiz`, { method: 'POST' })
+}
+
+// 作答一道题，返回带正确答案和讲解的题目。每道题只记第一次选的答案
+export function answerQuizQuestion(projectId: string, questionId: string, choice: number) {
+  return api<{ question: QuizQuestion }>(
+    `/projects/${encodeURIComponent(projectId)}/quiz/questions/${encodeURIComponent(questionId)}/answer`,
+    { method: 'POST', body: JSON.stringify({ choice }) },
+  )
+}
+
+// ---------- 答辩模拟 ----------
+
+// good 答对 / partial 不完整 / wrong 答错 / skipped 答不上来
+export type Verdict = 'good' | 'partial' | 'wrong' | 'skipped'
+export type DefenseStatus = 'preparing' | 'active' | 'finished' | 'failed'
+export type VerdictCounts = Record<Verdict, number>
+
+export interface DefenseSummary {
+  id: string
+  status: DefenseStatus
+  stage: string
+  error: string | null
+  createdAt: string
+  answered: number
+  verdicts: VerdictCounts
+}
+
+export interface DefenseTurn {
+  id: string
+  index: number
+  topic: string
+  // 是不是接着上一问的追问
+  followUp: boolean
+  question: string
+  ref: LinkedRef | null
+  // 还没回答时为 null；答不上来时是空字符串
+  answer: string | null
+  verdict: Verdict | null
+  feedback: string
+  keyPoints: string[]
+}
+
+export interface DefenseSession {
+  id: string
+  status: DefenseStatus
+  // 准备中走到哪一步：reading / summarizing:1/2 / planning:full / checking:summary
+  stage: string
+  error: string | null
+  // 结束时老师的总评；提前结束的没有
+  closing: string
+  coverage: { mode: 'full' | 'summary'; filesTotal: number; requestTokens: number; droppedRefs: number } | null
+  createdAt: string
+  // 这一场大概一共几问
+  plannedTurns: number
+  verdicts: VerdictCounts
+  turns: DefenseTurn[]
+  limits: { answerMax: number }
+}
+
+function defensePath(projectId: string) {
+  return `/projects/${encodeURIComponent(projectId)}/defense`
+}
+
+export function listDefenses(projectId: string) {
+  return api<{ sessions: DefenseSummary[]; limit: { max: number; used: number } }>(defensePath(projectId))
+}
+
+// 开始一场答辩模拟（有还没结束的那一场时，直接返回那一场）
+export function startDefense(projectId: string) {
+  return api<{ session: DefenseSession }>(defensePath(projectId), { method: 'POST' })
+}
+
+export function getDefense(projectId: string, sessionId: string) {
+  return api<{ session: DefenseSession }>(`${defensePath(projectId)}/${encodeURIComponent(sessionId)}`)
+}
+
+// 回答当前这一问（giveUp 表示答不上来）。要等 AI 评价完才返回，一般十秒左右
+export function answerDefense(projectId: string, sessionId: string, answer: string, giveUp: boolean) {
+  return api<{ session: DefenseSession }>(`${defensePath(projectId)}/${encodeURIComponent(sessionId)}/answer`, {
+    method: 'POST',
+    body: JSON.stringify({ answer, giveUp }),
+  })
+}
+
+// 提前结束一场答辩
+export function finishDefense(projectId: string, sessionId: string) {
+  return api<{ session: DefenseSession }>(`${defensePath(projectId)}/${encodeURIComponent(sessionId)}/finish`, {
+    method: 'POST',
+  })
 }

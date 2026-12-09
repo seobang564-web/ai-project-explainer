@@ -18,6 +18,18 @@ import {
 import { getGuide, startGuide } from "../services/guide";
 import { getProject, importProject, listProjects, ownsProject } from "../services/projects";
 import { askQuestion, getFile, QUESTION_MAX, QuestionError } from "../services/questions";
+import { getConcepts, startConcepts } from "../services/concepts";
+import { answerQuiz, getQuiz, MAX_QUIZ_ROUNDS, startQuizRound } from "../services/quiz";
+import {
+  ANSWER_MAX,
+  answerDefense,
+  DefenseError,
+  finishDefense,
+  getDefense,
+  listDefenses,
+  MAX_DEFENSES_PER_PROJECT,
+  startDefense,
+} from "../services/defense";
 
 export const projectsRouter = Router();
 
@@ -282,5 +294,182 @@ projectsRouter.post("/:id/files/:fileId/questions", async (req, res) => {
     // AI 那边出的问题：只把一句能看懂的原因告诉前端，细节留在服务器日志里
     console.error("[question] failed", req.params.fileId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
     res.status(502).json({ error: describeAiError(err) });
+  }
+});
+
+// ---------- 概念清单 ----------
+
+// 这个项目涉及的知识点，以及每个知识点在代码里的位置；还没生成过时 concepts 为 null
+projectsRouter.get("/:id/concepts", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  res.json({ concepts: await getConcepts(req.params.id) });
+});
+
+// 开始生成概念清单。只负责"启动"，马上返回；已经生成过的不会重复生成。
+projectsRouter.post("/:id/concepts", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  if (!hasApiKey()) {
+    res.status(503).json(NO_KEY);
+    return;
+  }
+  await startConcepts(req.params.id);
+  const concepts = await getConcepts(req.params.id);
+  res.status(concepts?.status === "running" ? 202 : 200).json({ concepts });
+});
+
+// ---------- 针对代码出题 ----------
+
+// 出过的所有题（按组）和答题统计。还没作答的题不带正确答案和讲解
+projectsRouter.get("/:id/quiz", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  res.json(await getQuiz(req.params.id));
+});
+
+// 出新的一组题。只负责"启动"，马上返回；正在出题时不会重复启动。
+projectsRouter.post("/:id/quiz", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  if (!hasApiKey()) {
+    res.status(503).json(NO_KEY);
+    return;
+  }
+  const result = await startQuizRound(req.params.id);
+  if (result === "limit") {
+    res.status(429).json({ error: `每个项目最多出 ${MAX_QUIZ_ROUNDS} 组题，这个项目已经用完了` });
+    return;
+  }
+  res.status(result === "started" ? 202 : 200).json(await getQuiz(req.params.id));
+});
+
+const quizAnswerSchema = z.object({ choice: z.number().int().min(0).max(3) });
+
+// 作答一道题：记下选的答案，返回正确答案和讲解。每道题只记第一次选的。
+projectsRouter.post("/:id/quiz/questions/:questionId/answer", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  const parsed = quizAnswerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "请选择一个选项" });
+    return;
+  }
+  const question = await answerQuiz(req.params.id, req.params.questionId, parsed.data.choice);
+  if (!question) {
+    res.status(404).json({ error: "找不到这道题" });
+    return;
+  }
+  res.json({ question });
+});
+
+// ---------- 答辩模拟 ----------
+
+const NO_DEFENSE = { error: "找不到这场答辩" };
+
+// 这个项目的所有答辩模拟（只有概要）
+projectsRouter.get("/:id/defense", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  res.json(await listDefenses(req.params.id));
+});
+
+// 开始一场答辩模拟。AI 准备话题要几十秒，所以只负责"启动"，马上返回；
+// 有还没结束的那一场时直接返回那一场。
+projectsRouter.post("/:id/defense", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  if (!hasApiKey()) {
+    res.status(503).json(NO_KEY);
+    return;
+  }
+  const started = await startDefense(req.params.id);
+  if (started.result === "limit") {
+    res.status(429).json({ error: `每个项目最多 ${MAX_DEFENSES_PER_PROJECT} 场答辩模拟，这个项目已经用完了` });
+    return;
+  }
+  const session = await getDefense(req.params.id, started.sessionId);
+  res.status(started.result === "started" ? 202 : 200).json({ session });
+});
+
+// 一场答辩的全部问答
+projectsRouter.get("/:id/defense/:sessionId", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  const session = await getDefense(req.params.id, req.params.sessionId);
+  if (!session) {
+    res.status(404).json(NO_DEFENSE);
+    return;
+  }
+  res.json({ session });
+});
+
+const defenseAnswerSchema = z.object({
+  answer: z.string().max(ANSWER_MAX * 2).default(""),
+  giveUp: z.boolean().default(false),
+});
+
+// 回答当前这一问（giveUp 为 true 表示答不上来）。等 AI 评价完再返回，一般十几秒。
+projectsRouter.post("/:id/defense/:sessionId/answer", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  const parsed = defenseAnswerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: `回答不超过 ${ANSWER_MAX} 个字` });
+    return;
+  }
+  if (!hasApiKey()) {
+    res.status(503).json(NO_KEY);
+    return;
+  }
+  try {
+    await answerDefense({ projectId: req.params.id, sessionId: req.params.sessionId, ...parsed.data });
+    res.json({ session: await getDefense(req.params.id, req.params.sessionId) });
+  } catch (err) {
+    if (err instanceof DefenseError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    console.error("[defense] review failed", req.params.sessionId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
+    res.status(502).json({ error: describeAiError(err) });
+  }
+});
+
+// 提前结束一场答辩
+projectsRouter.post("/:id/defense/:sessionId/finish", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  try {
+    if (!(await finishDefense(req.params.id, req.params.sessionId))) {
+      res.status(404).json(NO_DEFENSE);
+      return;
+    }
+    res.json({ session: await getDefense(req.params.id, req.params.sessionId) });
+  } catch (err) {
+    if (err instanceof DefenseError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    throw err;
   }
 });

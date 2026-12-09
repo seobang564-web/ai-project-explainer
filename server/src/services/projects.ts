@@ -155,6 +155,8 @@ export async function getProject(userId: string, id: string) {
       overview: { select: { status: true } },
       featureList: { select: { status: true } },
       fileGuide: { select: { status: true } },
+      conceptList: { select: { status: true } },
+      _count: { select: { quizRounds: true, defenses: true } },
       files: {
         orderBy: { path: "asc" },
         select: {
@@ -176,6 +178,9 @@ export async function getProject(userId: string, id: string) {
     overviewStatus: row.overview?.status ?? null, // 全景图：null 还没生成 / running / done / failed
     featureListStatus: row.featureList?.status ?? null, // 按功能追踪的功能清单：同上
     fileGuideStatus: row.fileGuide?.status ?? null, // 文件讲解：同上
+    conceptListStatus: row.conceptList?.status ?? null, // 概念清单：同上
+    quizRoundCount: row._count.quizRounds, // 出过几组题
+    defenseCount: row._count.defenses, // 开过几场答辩模拟
     files: row.files,
   };
 }
