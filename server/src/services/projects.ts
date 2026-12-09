@@ -156,7 +156,8 @@ export async function getProject(userId: string, id: string) {
       featureList: { select: { status: true } },
       fileGuide: { select: { status: true } },
       conceptList: { select: { status: true } },
-      _count: { select: { quizRounds: true, defenses: true } },
+      masteryMap: { select: { status: true } },
+      _count: { select: { quizRounds: true, defenses: true, taskRounds: true } },
       files: {
         orderBy: { path: "asc" },
         select: {
@@ -181,6 +182,8 @@ export async function getProject(userId: string, id: string) {
     conceptListStatus: row.conceptList?.status ?? null, // 概念清单：同上
     quizRoundCount: row._count.quizRounds, // 出过几组题
     defenseCount: row._count.defenses, // 开过几场答辩模拟
+    taskRoundCount: row._count.taskRounds, // 布置过几组小改动任务
+    masteryMapStatus: row.masteryMap?.status ?? null, // 掌握度地图的准备状态：同上
     files: row.files,
   };
 }

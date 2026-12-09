@@ -14,6 +14,7 @@ model User {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   projects     Project[]
+  usageEvents  UsageEvent[]
 }
 
 // 一个导入的项目。解析结果（技术栈、依赖、统计）直接存在这里，后续功能复用，不重复解析。
@@ -43,6 +44,8 @@ model Project {
   conceptList  ConceptList?
   quizRounds   QuizRound[]
   defenses     DefenseSession[]
+  taskRounds   TaskRound[]
+  masteryMap   MasteryMap?
 
   // 同一个用户重复导入同一份代码时，直接返回已有项目
   @@unique([userId, contentHash])
@@ -274,4 +277,98 @@ model DefenseTurn {
   answeredAt DateTime?
 
   @@unique([sessionId, index])
+}
+
+// "小改动任务"的一组任务（一次布置 3 个）。这里记录布置这件事的状态，任务在 ChangeTask 表里。
+model TaskRound {
+  id           String       @id @default(cuid())
+  projectId    String
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  index        Int // 第几组（从 1 开始）
+  status       String // "running" 布置中 / "done" 完成 / "failed" 失败
+  stage        String       @default("")
+  coverage     String? // JSON：AI 这次读了哪些文件、丢弃了多少个代码位置对不上的任务
+  error        String?
+  inputTokens  Int          @default(0)
+  outputTokens Int          @default(0)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  tasks        ChangeTask[]
+
+  @@unique([projectId, index])
+}
+
+// 一个小改动任务：让学生自己动手改一小段代码（文件 + 行号，已经核对过）。
+// 验收要点只给 AI 检查用，学生通过之前不会发给前端。
+model ChangeTask {
+  id          String        @id @default(cuid())
+  roundId     String
+  round       TaskRound     @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  projectId   String // 冗余存一份，方便按项目统计
+  index       Int // 这一组里的第几个（从 0 开始）
+  level       String // "easy" 入门 / "medium" 进阶
+  title       String
+  description String // 要改成什么效果
+  hints       String // JSON：几条由浅入深的提示
+  criteria    String // JSON：验收要点
+  refPath     String // 要改的那一段代码在哪
+  refStart    Int
+  refEnd      Int
+  status      String        @default("open") // "open" 还没通过 / "passed" 已通过
+  hintsShown  Int           @default(0) // 学生看了几条提示
+  createdAt   DateTime      @default(now())
+  attempts    TaskAttempt[]
+
+  @@index([roundId])
+  @@index([projectId])
+}
+
+// 学生对一个任务的一次提交，以及 AI 的检查结果。代码只读不运行。
+model TaskAttempt {
+  id           String     @id @default(cuid())
+  taskId       String
+  task         ChangeTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  index        Int // 第几次提交（从 1 开始）
+  code         String // 学生改完之后的那一段代码
+  diff         String // JSON：和原代码逐行对比的结果（程序算的，不是 AI 写的）
+  verdict      String // "pass" 通过 / "almost" 差一点 / "fail" 还不行
+  feedback     String // JSON：{ summary, points: [{ ok, text, line }], nextStep }
+  model        String
+  inputTokens  Int        @default(0)
+  outputTokens Int        @default(0)
+  createdAt    DateTime   @default(now())
+
+  @@unique([taskId, index])
+}
+
+// 掌握度地图要用的"每个文件属于哪个模块"。模块来自全景图；第一次打开地图时让 AI 分一次，之后复用。
+// 掌握度本身不存在这里，每次打开地图时按答题、答辩、任务的记录现算。
+model MasteryMap {
+  id           String   @id @default(cuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "running" 整理中 / "done" 完成 / "failed" 失败
+  stage        String   @default("")
+  assignments  String? // JSON：{ "文件路径": "模块 id" }
+  coverage     String? // JSON：AI 分了多少个文件、按目录猜了多少个
+  error        String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// 一次用量记录。每个用户每天的"分析次数"和"对话次数"就是数这张表。
+model UsageEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String // "analysis" 分析 / "chat" 对话
+  action    String // 具体是哪个功能，例如 overview、quiz、defense-answer
+  projectId String? // 在哪个项目里用的（只做记录，不建外键，项目删了记录还在）
+  day       String // 服务器本地日期，例如 "2026-12-09"。按天数次数就靠它
+  status    String   @default("pending") // "pending" 正在做 / "done" 做完了。做失败的会直接删掉（不算次数）
+  createdAt DateTime @default(now())
+
+  @@index([userId, kind, day])
 }

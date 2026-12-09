@@ -25,6 +25,8 @@ import { SHAPES as ICONS, type ShapeKind } from '../components/Shapes'
 import { fileKind, POP_CYCLE } from '../fileKinds'
 import { formatNumber } from '../format'
 import { rangeText, splitLead, splitSentences } from '../text'
+import { UsageNote } from '../components/UsageBits'
+import { useUsageLeft } from '../usage'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
 const bouncy = { type: 'spring', stiffness: 420, damping: 16 } as const
@@ -801,8 +803,7 @@ function Questions({
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [answers, setAnswers] = useState<FileAnswer[]>(file.questions)
-  const [used, setUsed] = useState(file.limit.used)
-  const full = used >= file.limit.max
+  const full = useUsageLeft('chat') === 0
   const tooMany = selection !== null && selection.end - selection.start + 1 > file.limit.maxLines
   const reduce = useReducedMotion()
 
@@ -825,7 +826,6 @@ function Questions({
       const result = await askFileQuestion(projectId, file.id, selection.start, selection.end, question.trim())
       // 问过一样的问题时后端直接返回旧回答：把它挪到最前面，不重复显示
       setAnswers((list) => [result.question, ...list.filter((a) => a.id !== result.question.id)])
-      if (!result.cached) setUsed((n) => n + 1)
       setQuestion('')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '没能问成功，请检查网络后重试')
@@ -926,8 +926,8 @@ function Questions({
         </div>
 
         <p className="mt-3 text-xs text-ink/75">
-          这个项目已经问了 <strong className="font-bold text-ink">{used}</strong> / {file.limit.max} 个问题。
-          {full && '提问次数已经用完了，下面仍然可以看之前的回答。'}
+          <UsageNote kind="chat" className="text-xs" />
+          {full && ' 下面仍然可以看之前的回答。'}
         </p>
         {tooMany && (
           <p role="alert" className="mt-2 text-sm font-medium text-danger">

@@ -24,6 +24,7 @@ import { RichText } from '../components/RichText'
 import { SHAPES as ICONS } from '../components/Shapes'
 import { IntroCard, RefLink, SectionHeading, ThinkingDots, type IntroPoint } from '../components/VerifyBits'
 import { formatDate } from '../format'
+import { useUsageLeft } from '../usage'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
 const bouncy = { type: 'spring', stiffness: 420, damping: 16 } as const
@@ -91,7 +92,7 @@ function VerdictPills({ counts, large = false }: { counts: VerdictCounts; large?
 type LobbyState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; projectName: string; sessions: DefenseSummary[]; limit: { max: number; used: number } }
+  | { status: 'ready'; projectName: string; sessions: DefenseSummary[] }
 
 export function DefensePage() {
   const { id = '' } = useParams()
@@ -146,7 +147,6 @@ export function DefensePage() {
           projectId={id}
           projectName={state.projectName}
           sessions={state.sessions}
-          limit={state.limit}
           onStart={start}
           starting={starting}
           error={startError}
@@ -166,7 +166,6 @@ function Lobby({
   projectId,
   projectName,
   sessions,
-  limit,
   onStart,
   starting,
   error,
@@ -174,14 +173,14 @@ function Lobby({
   projectId: string
   projectName: string
   sessions: DefenseSummary[]
-  limit: { max: number; used: number }
   onStart: () => void
   starting: boolean
   error: string | null
 }) {
   const reduce = useReducedMotion()
   const open = sessions.find((s) => s.status === 'active' || s.status === 'preparing' || s.status === 'failed')
-  const full = !open && limit.used >= limit.max
+  // 没有进行中的那一场时，开新的一场要用 1 次分析
+  const full = useUsageLeft('analysis') === 0 && !open
   return (
     <>
       <header className="relative mt-6 pb-2">
@@ -212,7 +211,8 @@ function Lobby({
         error={error}
       >
         <p className="mt-3 text-sm text-ink">
-          {full ? `这个项目的 ${limit.max} 场答辩模拟已经用完了，可以回看下面的记录。` : `每个项目最多 ${limit.max} 场，已经用了 ${limit.used} 场。`}
+          {open ? '继续答题时，每回答一问用 1 次对话。' : '开一场用 1 次分析，之后每回答一问用 1 次对话。'}
+          {full && ' 今天的分析次数用完了，明天 0 点恢复；下面的记录仍然可以回看。'}
         </p>
       </IntroCard>
 

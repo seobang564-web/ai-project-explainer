@@ -21,7 +21,9 @@ import { FailedCard, ProgressSteps } from '../components/GenerationCards'
 import { RichText } from '../components/RichText'
 import { SHAPES as ICONS } from '../components/Shapes'
 import { IntroCard, StatPills, type IntroPoint } from '../components/VerifyBits'
+import { UsageNote } from '../components/UsageBits'
 import { POP_CYCLE } from '../fileKinds'
+import { useUsageLeft } from '../usage'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
 const bouncy = { type: 'spring', stiffness: 420, damping: 16 } as const
@@ -125,7 +127,7 @@ export function QuizPage() {
   const data = state.status === 'ready' ? state.data : null
   const rounds = data?.rounds ?? []
   const current = rounds.find((r) => r.index === picked) ?? rounds[rounds.length - 1] ?? null
-  const full = data !== null && data.limit.used >= data.limit.max
+  const full = useUsageLeft('analysis') === 0
 
   return (
     <div className="min-h-dvh">
@@ -189,7 +191,6 @@ export function QuizPage() {
                   starting={starting}
                   running={running}
                   full={full}
-                  limit={data.limit}
                 />
                 {startError && (
                   <p role="alert" className="mt-3 text-sm font-medium text-danger">
@@ -271,7 +272,6 @@ function RoundTabs({
   starting,
   running,
   full,
-  limit,
 }: {
   rounds: QuizRound[]
   current: QuizRound
@@ -280,7 +280,6 @@ function RoundTabs({
   starting: boolean
   running: boolean
   full: boolean
-  limit: QuizResponse['limit']
 }) {
   const reduce = useReducedMotion()
   const hasFailed = rounds.some((r) => r.status === 'failed')
@@ -330,9 +329,7 @@ function RoundTabs({
           {starting ? '正在开始…' : '＋ 再出一组'}
         </motion.button>
       )}
-      <span className="ml-auto text-sm text-muted">
-        已出 {limit.used} / {limit.max} 组
-      </span>
+      <UsageNote kind="analysis" className="ml-auto" />
     </div>
   )
 }

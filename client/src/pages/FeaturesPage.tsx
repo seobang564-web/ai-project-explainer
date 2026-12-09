@@ -14,7 +14,9 @@ import {
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { AppHeader } from '../components/AppHeader'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
+import { UsageNote } from '../components/UsageBits'
 import { POP_COLORS } from '../format'
+import { useUsageLeft } from '../usage'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
 const POLL_MS = 2000
@@ -32,6 +34,7 @@ export function FeaturesPage() {
   // 从项目详情页点"找出功能"进来时，自动开始
   const autoStart = (location.state as { autoStart?: boolean } | null)?.autoStart === true
   const [state, setState] = useState<State>({ status: 'loading' })
+  const full = useUsageLeft('analysis') === 0
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
 
@@ -134,7 +137,7 @@ export function FeaturesPage() {
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-2xl text-ink">这个项目能做的事</h2>
                   <p className="text-sm text-muted">
-                    已追踪 {state.data.limit.used} / {state.data.limit.max} 个
+                    已追踪 {state.data.features.filter((f) => f.status !== 'idle').length} 个 · <UsageNote kind="analysis" />
                   </p>
                 </div>
                 <ul className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -148,7 +151,7 @@ export function FeaturesPage() {
             {/* 清单还没列、但想直接输入功能名也可以 */}
             <CustomFeature
               projectId={id}
-              full={state.data.limit.used >= state.data.limit.max}
+              full={full}
               hasList={state.data.features.length > 0}
             />
             {state.data.list === null && state.data.features.length > 0 && (
@@ -313,7 +316,7 @@ function CustomFeature({ projectId, full, hasList }: { projectId: string; full: 
           {submitting ? '正在开始…' : '追踪这个功能'}
         </PrimaryButton>
       </form>
-      {full && <p className="mt-3 text-sm text-muted">这个项目的追踪名额已经用完了，可以查看上面已经追踪过的功能。</p>}
+      {full && <p className="mt-3 text-sm text-muted">今天的分析次数用完了，明天 0 点恢复。上面已经追踪过的功能仍然可以看。</p>}
       {error && (
         <p role="alert" className="mt-3 text-sm font-medium text-danger">
           {error}

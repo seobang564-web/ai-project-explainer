@@ -8,10 +8,13 @@ import { FeatureTracePage } from './pages/FeatureTracePage'
 import { FilesPage } from './pages/FilesPage'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
+import { MasteryExportPage } from './pages/MasteryExportPage'
+import { MasteryPage } from './pages/MasteryPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { ProjectPage } from './pages/ProjectPage'
 import { QuizPage } from './pages/QuizPage'
 import { RegisterPage } from './pages/RegisterPage'
+import { TaskPage, TasksPage } from './pages/TasksPage'
 
 export default function App() {
   return (
@@ -105,6 +108,38 @@ export default function App() {
               element={
                 <RequireAuth>
                   <DefenseSessionPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/projects/:id/tasks"
+              element={
+                <RequireAuth>
+                  <TasksPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/projects/:id/tasks/:taskId"
+              element={
+                <RequireAuth>
+                  <TaskPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/projects/:id/mastery"
+              element={
+                <RequireAuth>
+                  <MasteryPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/projects/:id/mastery/export"
+              element={
+                <RequireAuth>
+                  <MasteryExportPage />
                 </RequireAuth>
               }
             />

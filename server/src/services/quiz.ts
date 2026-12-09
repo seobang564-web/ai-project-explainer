@@ -12,6 +12,7 @@ import { AiError, askJson, countRequestTokens, describeAiError, MODELS, REQUEST_
 import { prisma } from "../lib/prisma";
 import { estimateTokens, splitLines } from "./chunker";
 import { TraceRefChecker, tryFullMaterial } from "./features";
+import type { UsageGate } from "./usage";
 import {
   DATA_NOTICE,
   isUniqueViolation,
@@ -25,8 +26,6 @@ import {
 
 // ---------- 限制 ----------
 
-// 每个项目最多出多少组题。正式的每日用量限制还没做，这是防止额度被刷光的临时保护
-export const MAX_QUIZ_ROUNDS = 6;
 export const QUESTIONS_PER_ROUND = 5;
 const MAX_SNIPPET_LINES = 30; // 一道题对应的代码最多多少行
 
@@ -99,14 +98,14 @@ const NOT_CODE = new Set(["JSON", "YAML", "TOML", "XML", "Markdown", "文本", "
 const WHOLE_FILE_TOKENS = 8000; // 估算不超过这么多的文件整个发；更大的只发第一块
 const PICKED_ESTIMATED_TOKENS = 45_000; // 按估算装到这么多（估算偏少，留足余量），发送前再用官方计数确认
 
-interface Piece {
+export interface Piece {
   file: LoadedFile;
   text: string;
   tokens: number;
 }
 
 // 优先挑还没出过题的文件；同样情况下，被别的文件用得多的、内容多一些的排在前面
-function pickPieces(project: LoadedProject, askedCount: Map<string, number>, usedByCount: Map<string, number>): Piece[] {
+export function pickPieces(project: LoadedProject, askedCount: Map<string, number>, usedByCount: Map<string, number>): Piece[] {
   const candidates = project.files
     .filter((f) => !NOT_CODE.has(f.language) && f.lineCount >= 8)
     .sort(
@@ -307,11 +306,13 @@ async function generateRound(roundId: string): Promise<void> {
   ]);
 }
 
-function runInBackground(roundId: string): void {
+function runInBackground(roundId: string, gate: UsageGate): void {
   void (async () => {
     try {
       await generateRound(roundId);
+      await gate.commit();
     } catch (err) {
+      await gate.refund(); // 没做成，不算次数
       console.error("[quiz] failed", roundId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
       await prisma.quizRound
         .update({ where: { id: roundId }, data: { status: "failed", stage: "", error: describeAiError(err) } })
@@ -322,11 +323,13 @@ function runInBackground(roundId: string): void {
 
 export type StartQuizResult = "started" | "running" | "limit";
 
-// 出新的一组题。正在出题时什么都不做；上一组失败了就重试那一组（不多占名额）。
+// 出新的一组题。正在出题时什么都不做；上一组失败了就重试那一组；今天的分析次数用完了返回 limit。
 // 调用前要先确认项目属于当前用户。
-export async function startQuizRound(projectId: string): Promise<StartQuizResult> {
+export async function startQuizRound(projectId: string, gate: UsageGate): Promise<StartQuizResult> {
   const rounds = await prisma.quizRound.findMany({ where: { projectId }, select: { id: true, index: true, status: true } });
   if (rounds.some((r) => r.status === "running")) return "running";
+  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
+  if (!(await gate.reserve())) return "limit";
 
   const failed = rounds.find((r) => r.status === "failed");
   if (failed) {
@@ -335,21 +338,24 @@ export async function startQuizRound(projectId: string): Promise<StartQuizResult
       where: { id: failed.id, status: "failed" },
       data: { status: "running", stage: "reading", error: null },
     });
-    if (claimed.count === 0) return "running";
-    runInBackground(failed.id);
+    if (claimed.count === 0) {
+      await gate.refund();
+      return "running";
+    }
+    runInBackground(failed.id, gate);
     return "started";
   }
 
-  if (rounds.length >= MAX_QUIZ_ROUNDS) return "limit";
   const index = Math.max(0, ...rounds.map((r) => r.index)) + 1;
   let created;
   try {
     created = await prisma.quizRound.create({ data: { projectId, index, status: "running", stage: "reading" }, select: { id: true } });
   } catch (err) {
+    await gate.refund();
     if (isUniqueViolation(err)) return "running"; // 两个请求同时到达，另一个已经开始了
     throw err;
   }
-  runInBackground(created.id);
+  runInBackground(created.id, gate);
   return "started";
 }
 
@@ -415,7 +421,7 @@ export async function getQuiz(projectId: string) {
       answered: answered.length,
       correct: answered.filter((q) => q.chosenIndex === q.correctIndex).length,
     },
-    limit: { max: MAX_QUIZ_ROUNDS, used: rounds.length, perRound: QUESTIONS_PER_ROUND },
+    perRound: QUESTIONS_PER_ROUND,
   };
 }
 

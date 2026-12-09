@@ -10,12 +10,12 @@ import { prisma } from "../lib/prisma";
 import type { Analysis, Dependency } from "./analyzer";
 import { estimateTokens, splitLines } from "./chunker";
 import { parseRelations } from "./guide";
+import { limitMessage, type UsageGate } from "./usage";
 import { attr, DATA_NOTICE, normalizePath, renderFacts, renderFile, TEACHER_ROLE, type FileSummary, type LoadedFile } from "./overview";
 
 // ---------- 限制 ----------
 
 // 每个项目最多提多少个问题。正式的每日用量限制还没做，这是防止额度被刷光的临时保护
-export const MAX_QUESTIONS_PER_PROJECT = 50;
 export const MAX_SELECTED_LINES = 200; // 一次最多选多少行
 export const QUESTION_MAX = 300; // 问题最多多少个字
 export const DEFAULT_QUESTION = "这几行代码是什么意思？";
@@ -108,6 +108,7 @@ interface AskInput {
   startLine: number;
   endLine: number;
   question: string;
+  gate: UsageGate; // 新问题占一次今天的对话次数；问过的问题直接读存下来的回答，不占
 }
 
 type QuestionRow = Awaited<ReturnType<typeof prisma.fileQuestion.create>>;
@@ -138,11 +139,20 @@ export async function askQuestion(input: AskInput): Promise<{ question: ReturnTy
   const key = JSON.stringify(same);
   let pending = inFlight.get(key);
   if (!pending) {
-    const used = await prisma.fileQuestion.count({ where: { projectId: input.projectId } });
-    if (used >= MAX_QUESTIONS_PER_PROJECT) {
-      throw new QuestionError(429, `每个项目最多提 ${MAX_QUESTIONS_PER_PROJECT} 个问题，这个项目已经用完了`);
-    }
-    pending = answer(file, startLine, endLine, question).finally(() => inFlight.delete(key));
+    const gate = input.gate;
+    if (!(await gate.reserve())) throw new QuestionError(429, limitMessage("chat"));
+    pending = answer(file, startLine, endLine, question)
+      .then(
+        async (row) => {
+          await gate.commit();
+          return row;
+        },
+        async (err: unknown) => {
+          await gate.refund(); // 没答成，不算次数
+          throw err;
+        },
+      )
+      .finally(() => inFlight.delete(key));
     inFlight.set(key, pending);
   }
   const row = await pending;
@@ -306,10 +316,7 @@ function present(row: QuestionRow, ids: Map<string, string>) {
 export async function getFile(projectId: string, fileId: string) {
   const file = await prisma.projectFile.findFirst({ where: { id: fileId, projectId } });
   if (!file) return null;
-  const [rows, used] = await Promise.all([
-    prisma.fileQuestion.findMany({ where: { fileId }, orderBy: { createdAt: "desc" } }),
-    prisma.fileQuestion.count({ where: { projectId } }),
-  ]);
+  const rows = await prisma.fileQuestion.findMany({ where: { fileId }, orderBy: { createdAt: "desc" } });
   const ids = await fileIdsByPath(projectId, ...rows);
   return {
     id: file.id,
@@ -318,6 +325,6 @@ export async function getFile(projectId: string, fileId: string) {
     lineCount: file.lineCount,
     lines: splitLines(file.content),
     questions: rows.map((row) => present(row, ids)),
-    limit: { max: MAX_QUESTIONS_PER_PROJECT, used, maxLines: MAX_SELECTED_LINES },
+    limit: { maxLines: MAX_SELECTED_LINES },
   };
 }

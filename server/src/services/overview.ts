@@ -19,6 +19,7 @@ import {
 import { prisma } from "../lib/prisma";
 import type { Analysis, Dependency } from "./analyzer";
 import { estimateTokens, splitLines } from "./chunker";
+import type { StartResult, UsageGate } from "./usage";
 
 // ---------- AI 返回内容的结构 ----------
 
@@ -626,10 +627,12 @@ async function generate(projectId: string): Promise<void> {
 }
 
 // 在后台运行，不让接口一直等着。任何错误都记成"失败"，用户可以重试。
-async function runInBackground(projectId: string): Promise<void> {
+async function runInBackground(projectId: string, gate: UsageGate): Promise<void> {
   try {
     await generate(projectId);
+    await gate.commit();
   } catch (err) {
+    await gate.refund(); // 没做成，不算次数
     // 只记录错误的名字和说明，不打印整个错误对象
     console.error("[overview] failed", projectId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
     await prisma.projectOverview
@@ -642,28 +645,34 @@ export function isUniqueViolation(err: unknown): boolean {
   return typeof err === "object" && err !== null && "code" in err && err.code === "P2002";
 }
 
-// 开始生成。已经生成过、或者正在生成中，就什么都不做（同一个项目只分析一次）。
+// 开始生成。已经生成过、或者正在生成中，就什么都不做（同一个项目只分析一次）；今天的分析次数用完了返回 limit。
 // 调用前要先确认项目属于当前用户。
-export async function startOverview(projectId: string): Promise<void> {
+export async function startOverview(projectId: string, gate: UsageGate): Promise<StartResult> {
   const existing = await prisma.projectOverview.findUnique({ where: { projectId }, select: { status: true } });
+  if (existing && existing.status !== "failed") return "exists";
+  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
+  if (!(await gate.reserve())) return "limit";
   if (!existing) {
     try {
       await prisma.projectOverview.create({ data: { projectId, status: "running", stage: "reading" } });
     } catch (err) {
-      if (isUniqueViolation(err)) return; // 两个请求同时到达，另一个已经开始了
+      await gate.refund();
+      if (isUniqueViolation(err)) return "exists"; // 两个请求同时到达，另一个已经开始了
       throw err;
     }
-  } else if (existing.status === "failed") {
+  } else {
     // 失败后重试。用"只更新失败状态的记录"来保证同时点两次也只会启动一个任务
     const claimed = await prisma.projectOverview.updateMany({
       where: { projectId, status: "failed" },
       data: { status: "running", stage: "reading", error: null },
     });
-    if (claimed.count === 0) return;
-  } else {
-    return;
+    if (claimed.count === 0) {
+      await gate.refund();
+      return "exists";
+    }
   }
-  void runInBackground(projectId);
+  void runInBackground(projectId, gate);
+  return "started";
 }
 
 export async function getOverview(projectId: string) {

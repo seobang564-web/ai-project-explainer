@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { motion } from 'motion/react'
 import { useAuth } from '../useAuth'
+import { UsagePill } from './UsageBits'
 
 // 登录后各页面共用的顶栏：左边是站名（点了回首页），右边是邮箱和退出按钮
 // wide：内容区更宽的页面（如文件讲解）用，让顶栏和下面的内容左右对齐
@@ -17,6 +18,7 @@ export function AppHeader({ wide = false }: { wide?: boolean }) {
           AI 项目讲解平台
         </Link>
         <div className="flex min-w-0 items-center gap-3 text-sm">
+          <UsagePill />
           <span className="truncate text-muted" title={user?.email}>
             {user?.email}
           </span>

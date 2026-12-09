@@ -1,4 +1,4 @@
-import { Router, type Response } from "express";
+import { Router, type Request, type Response } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { requireAuth } from "../middleware/auth";
@@ -10,7 +10,6 @@ import {
   FEATURE_NAME_MAX,
   getFeature,
   getFeatures,
-  MAX_TRACES_PER_PROJECT,
   startFeatureList,
   startTrace,
   type StartTraceResult,
@@ -19,7 +18,7 @@ import { getGuide, startGuide } from "../services/guide";
 import { getProject, importProject, listProjects, ownsProject } from "../services/projects";
 import { askQuestion, getFile, QUESTION_MAX, QuestionError } from "../services/questions";
 import { getConcepts, startConcepts } from "../services/concepts";
-import { answerQuiz, getQuiz, MAX_QUIZ_ROUNDS, startQuizRound } from "../services/quiz";
+import { answerQuiz, getQuiz, startQuizRound } from "../services/quiz";
 import {
   ANSWER_MAX,
   answerDefense,
@@ -27,14 +26,26 @@ import {
   finishDefense,
   getDefense,
   listDefenses,
-  MAX_DEFENSES_PER_PROJECT,
   startDefense,
 } from "../services/defense";
+import { limitMessage, UsageGate, type UsageKind } from "../services/usage";
+import { CODE_MAX_CHARS, getTask, getTasks, revealHint, startTaskRound, submitTask, TaskError } from "../services/tasks";
+import { getMastery, startMastery } from "../services/mastery";
 
 export const projectsRouter = Router();
 
 // 下面所有接口都需要登录
 projectsRouter.use(requireAuth);
+
+// 这次请求如果真的要调用 AI，就用它占一次今天的次数（见 services/usage.ts）
+function gateFor(req: Request, kind: UsageKind, action: string): UsageGate {
+  return new UsageGate(req.userId!, kind, action, typeof req.params.id === "string" ? req.params.id : null);
+}
+
+// 今天的次数用完了
+function tooMany(res: Response, kind: UsageKind): void {
+  res.status(429).json({ error: limitMessage(kind) });
+}
 
 // 上传的 zip 只放在内存里，不落盘；超过大小上限时 multer 会直接中断上传
 const upload = multer({
@@ -108,7 +119,10 @@ projectsRouter.post("/:id/overview", async (req, res) => {
     res.status(503).json({ error: "服务器还没有配置 AI 密钥（ANTHROPIC_API_KEY）" });
     return;
   }
-  await startOverview(req.params.id);
+  if ((await startOverview(req.params.id, gateFor(req, "analysis", "overview"))) === "limit") {
+    tooMany(res, "analysis");
+    return;
+  }
   const overview = await getOverview(req.params.id);
   res.status(overview?.status === "running" ? 202 : 200).json({ overview });
 });
@@ -127,7 +141,6 @@ projectsRouter.get("/:id/overview", async (req, res) => {
 const NO_KEY = { error: "服务器还没有配置 AI 密钥（ANTHROPIC_API_KEY）" };
 const NO_PROJECT = { error: "项目不存在" };
 const NO_FEATURE = { error: "找不到这个功能" };
-const TRACE_LIMIT = { error: `每个项目最多追踪 ${MAX_TRACES_PER_PROJECT} 个功能，这个项目已经用完了` };
 
 // 功能清单，以及每个功能追踪到什么状态了；还没列过清单时 list 为 null
 projectsRouter.get("/:id/features", async (req, res) => {
@@ -148,7 +161,10 @@ projectsRouter.post("/:id/features", async (req, res) => {
     res.status(503).json(NO_KEY);
     return;
   }
-  await startFeatureList(req.params.id);
+  if ((await startFeatureList(req.params.id, gateFor(req, "analysis", "feature-list"))) === "limit") {
+    tooMany(res, "analysis");
+    return;
+  }
   const data = await getFeatures(req.params.id);
   res.status(data.list?.status === "running" ? 202 : 200).json(data);
 });
@@ -161,7 +177,7 @@ async function respondTrace(
   featureId: string | null,
 ): Promise<void> {
   if (result === "limit") {
-    res.status(429).json(TRACE_LIMIT);
+    tooMany(res, "analysis");
     return;
   }
   const feature = featureId ? await getFeature(projectId, featureId) : null;
@@ -189,7 +205,7 @@ projectsRouter.post("/:id/features/custom", async (req, res) => {
     res.status(503).json(NO_KEY);
     return;
   }
-  const { result, featureId } = await addCustomFeature(req.params.id, parsed.data.name);
+  const { result, featureId } = await addCustomFeature(req.params.id, parsed.data.name, gateFor(req, "analysis", "trace"));
   await respondTrace(res, req.params.id, result, featureId);
 });
 
@@ -203,7 +219,7 @@ projectsRouter.post("/:id/features/:featureId/trace", async (req, res) => {
     res.status(503).json(NO_KEY);
     return;
   }
-  const result = await startTrace(req.params.id, req.params.featureId);
+  const result = await startTrace(req.params.id, req.params.featureId, gateFor(req, "analysis", "trace"));
   await respondTrace(res, req.params.id, result, req.params.featureId);
 });
 
@@ -242,7 +258,10 @@ projectsRouter.post("/:id/guide", async (req, res) => {
     res.status(503).json(NO_KEY);
     return;
   }
-  await startGuide(req.params.id);
+  if ((await startGuide(req.params.id, gateFor(req, "analysis", "guide"))) === "limit") {
+    tooMany(res, "analysis");
+    return;
+  }
   const guide = await getGuide(req.params.id);
   res.status(guide?.status === "running" ? 202 : 200).json({ guide });
 });
@@ -284,7 +303,12 @@ projectsRouter.post("/:id/files/:fileId/questions", async (req, res) => {
     return;
   }
   try {
-    const result = await askQuestion({ projectId: req.params.id, fileId: req.params.fileId, ...parsed.data });
+    const result = await askQuestion({
+      projectId: req.params.id,
+      fileId: req.params.fileId,
+      ...parsed.data,
+      gate: gateFor(req, "chat", "question"),
+    });
     res.status(result.cached ? 200 : 201).json(result);
   } catch (err) {
     if (err instanceof QuestionError) {
@@ -318,7 +342,10 @@ projectsRouter.post("/:id/concepts", async (req, res) => {
     res.status(503).json(NO_KEY);
     return;
   }
-  await startConcepts(req.params.id);
+  if ((await startConcepts(req.params.id, gateFor(req, "analysis", "concepts"))) === "limit") {
+    tooMany(res, "analysis");
+    return;
+  }
   const concepts = await getConcepts(req.params.id);
   res.status(concepts?.status === "running" ? 202 : 200).json({ concepts });
 });
@@ -344,9 +371,9 @@ projectsRouter.post("/:id/quiz", async (req, res) => {
     res.status(503).json(NO_KEY);
     return;
   }
-  const result = await startQuizRound(req.params.id);
+  const result = await startQuizRound(req.params.id, gateFor(req, "analysis", "quiz"));
   if (result === "limit") {
-    res.status(429).json({ error: `每个项目最多出 ${MAX_QUIZ_ROUNDS} 组题，这个项目已经用完了` });
+    tooMany(res, "analysis");
     return;
   }
   res.status(result === "started" ? 202 : 200).json(await getQuiz(req.params.id));
@@ -397,9 +424,9 @@ projectsRouter.post("/:id/defense", async (req, res) => {
     res.status(503).json(NO_KEY);
     return;
   }
-  const started = await startDefense(req.params.id);
+  const started = await startDefense(req.params.id, gateFor(req, "analysis", "defense"));
   if (started.result === "limit") {
-    res.status(429).json({ error: `每个项目最多 ${MAX_DEFENSES_PER_PROJECT} 场答辩模拟，这个项目已经用完了` });
+    tooMany(res, "analysis");
     return;
   }
   const session = await getDefense(req.params.id, started.sessionId);
@@ -441,7 +468,12 @@ projectsRouter.post("/:id/defense/:sessionId/answer", async (req, res) => {
     return;
   }
   try {
-    await answerDefense({ projectId: req.params.id, sessionId: req.params.sessionId, ...parsed.data });
+    await answerDefense({
+      projectId: req.params.id,
+      sessionId: req.params.sessionId,
+      ...parsed.data,
+      gate: gateFor(req, "chat", "defense-answer"),
+    });
     res.json({ session: await getDefense(req.params.id, req.params.sessionId) });
   } catch (err) {
     if (err instanceof DefenseError) {
@@ -472,4 +504,127 @@ projectsRouter.post("/:id/defense/:sessionId/finish", async (req, res) => {
     }
     throw err;
   }
+});
+
+// ---------- 小改动任务 ----------
+
+const NO_TASK = { error: "找不到这个任务" };
+
+// 布置过的所有任务（按组）和完成情况
+projectsRouter.get("/:id/tasks", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  res.json(await getTasks(req.params.id));
+});
+
+// 布置新的一组任务。只负责"启动"，马上返回；正在布置时不会重复启动。
+projectsRouter.post("/:id/tasks", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  if (!hasApiKey()) {
+    res.status(503).json(NO_KEY);
+    return;
+  }
+  const result = await startTaskRound(req.params.id, gateFor(req, "analysis", "tasks"));
+  if (result === "limit") {
+    tooMany(res, "analysis");
+    return;
+  }
+  res.status(result === "started" ? 202 : 200).json(await getTasks(req.params.id));
+});
+
+// 一个任务：说明、要改的那一段代码、看过的提示、每次提交的检查结果
+projectsRouter.get("/:id/tasks/:taskId", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  const task = await getTask(req.params.id, req.params.taskId);
+  if (!task) {
+    res.status(404).json(NO_TASK);
+    return;
+  }
+  res.json({ task });
+});
+
+// 再看一条提示（提示是布置时就写好的，不调用 AI，不占次数）
+projectsRouter.post("/:id/tasks/:taskId/hint", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  if (!(await revealHint(req.params.id, req.params.taskId))) {
+    res.status(404).json(NO_TASK);
+    return;
+  }
+  res.json({ task: await getTask(req.params.id, req.params.taskId) });
+});
+
+const taskSubmitSchema = z.object({ code: z.string().max(CODE_MAX_CHARS * 2) });
+
+// 提交改好的代码。等 AI 检查完再返回，一般十几秒。代码只读不运行。
+projectsRouter.post("/:id/tasks/:taskId/submit", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  const parsed = taskSubmitSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const tooLong = typeof req.body?.code === "string" && req.body.code.length > CODE_MAX_CHARS;
+    res.status(400).json({ error: tooLong ? "提交的代码太长了。只需要提交任务指定的那一段" : "请提交改好的代码" });
+    return;
+  }
+  if (!hasApiKey()) {
+    res.status(503).json(NO_KEY);
+    return;
+  }
+  try {
+    await submitTask({
+      projectId: req.params.id,
+      taskId: req.params.taskId,
+      code: parsed.data.code,
+      gate: gateFor(req, "chat", "task-check"),
+    });
+    res.json({ task: await getTask(req.params.id, req.params.taskId) });
+  } catch (err) {
+    if (err instanceof TaskError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    console.error("[tasks] check failed", req.params.taskId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
+    res.status(502).json({ error: describeAiError(err) });
+  }
+});
+
+// ---------- 掌握度地图 ----------
+
+// 地图的全部数据：每个模块的掌握状态和依据。还没准备好时 modules 为 null
+projectsRouter.get("/:id/mastery", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  res.json({ mastery: await getMastery(req.params.id) });
+});
+
+// 第一次打开地图时调用：让 AI 把每个文件归到全景图的模块里（每个项目只做一次，不占每日次数）
+projectsRouter.post("/:id/mastery", async (req, res) => {
+  if (!(await ownsProject(req.userId!, req.params.id))) {
+    res.status(404).json(NO_PROJECT);
+    return;
+  }
+  if (!hasApiKey()) {
+    res.status(503).json(NO_KEY);
+    return;
+  }
+  const result = await startMastery(req.params.id);
+  if (result === "no_overview") {
+    res.status(409).json({ error: "要先生成项目全景图，地图上的模块是从全景图来的" });
+    return;
+  }
+  res.status(result === "started" ? 202 : 200).json({ mastery: await getMastery(req.params.id) });
 });

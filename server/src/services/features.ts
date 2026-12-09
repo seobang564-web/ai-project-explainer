@@ -38,11 +38,10 @@ import {
   type LoadedFile,
   type LoadedProject,
 } from "./overview";
+import type { StartResult, UsageGate } from "./usage";
 
 // ---------- 限制 ----------
 
-// 每个项目最多追踪多少个功能。正式的每日用量限制还没做，这是防止额度被刷光的临时保护
-export const MAX_TRACES_PER_PROJECT = 12;
 export const FEATURE_NAME_MAX = 30;
 const MAX_LISTED_FEATURES = 10;
 const MAX_REF_LINES = 60; // 一处代码定位最多显示多少行
@@ -294,34 +293,42 @@ async function generateList(projectId: string): Promise<void> {
 }
 
 // 开始列功能清单。已经列过、或者正在列，就什么都不做。调用前要先确认项目属于当前用户。
-export async function startFeatureList(projectId: string): Promise<void> {
+export async function startFeatureList(projectId: string, gate: UsageGate): Promise<StartResult> {
   const existing = await prisma.featureList.findUnique({ where: { projectId }, select: { status: true } });
+  if (existing && existing.status !== "failed") return "exists";
+  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
+  if (!(await gate.reserve())) return "limit";
   if (!existing) {
     try {
       await prisma.featureList.create({ data: { projectId, status: "running", stage: "reading" } });
     } catch (err) {
-      if (isUniqueViolation(err)) return; // 两个请求同时到达，另一个已经开始了
+      await gate.refund();
+      if (isUniqueViolation(err)) return "exists"; // 两个请求同时到达，另一个已经开始了
       throw err;
     }
-  } else if (existing.status === "failed") {
+  } else {
     const claimed = await prisma.featureList.updateMany({
       where: { projectId, status: "failed" },
       data: { status: "running", stage: "reading", error: null },
     });
-    if (claimed.count === 0) return;
-  } else {
-    return;
+    if (claimed.count === 0) {
+      await gate.refund();
+      return "exists";
+    }
   }
   void (async () => {
     try {
       await generateList(projectId);
+      await gate.commit();
     } catch (err) {
+      await gate.refund(); // 没做成，不算次数
       console.error("[features] list failed", projectId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
       await prisma.featureList
         .update({ where: { projectId }, data: { status: "failed", stage: "", error: describeAiError(err) } })
         .catch(() => undefined);
     }
   })();
+  return "started";
 }
 
 // ---------- 核对 AI 给出的代码定位 ----------
@@ -600,11 +607,13 @@ async function generateTrace(featureId: string): Promise<void> {
   });
 }
 
-function runTraceInBackground(featureId: string): void {
+function runTraceInBackground(featureId: string, gate: UsageGate): void {
   void (async () => {
     try {
       await generateTrace(featureId);
+      await gate.commit();
     } catch (err) {
+      await gate.refund(); // 没做成，不算次数
       console.error("[features] trace failed", featureId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
       await prisma.featureTrace
         .update({ where: { id: featureId }, data: { status: "failed", stage: "", error: describeAiError(err) } })
@@ -615,25 +624,25 @@ function runTraceInBackground(featureId: string): void {
 
 export type StartTraceResult = "started" | "exists" | "not_found" | "limit";
 
-// 开始追踪一个功能。已经追踪过、或者正在追踪，就什么都不做（每个功能只追踪一次）。
+// 开始追踪一个功能。已经追踪过、或者正在追踪，就什么都不做（每个功能只追踪一次）；今天的分析次数用完了返回 limit。
 // 调用前要先确认项目属于当前用户。
-export async function startTrace(projectId: string, featureId: string): Promise<StartTraceResult> {
+export async function startTrace(projectId: string, featureId: string, gate: UsageGate): Promise<StartTraceResult> {
   const feature = await prisma.featureTrace.findFirst({ where: { id: featureId, projectId }, select: { status: true } });
   if (!feature) return "not_found";
   if (feature.status === "running" || feature.status === "done") return "exists";
 
-  // 还没追踪过的功能要占一个名额；失败后重试的不用再占
-  if (feature.status === "idle") {
-    const used = await prisma.featureTrace.count({ where: { projectId, status: { not: "idle" } } });
-    if (used >= MAX_TRACES_PER_PROJECT) return "limit";
-  }
+  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
+  if (!(await gate.reserve())) return "limit";
   // 用"只更新还没开始的记录"来保证同时点两次也只会启动一个任务
   const claimed = await prisma.featureTrace.updateMany({
     where: { id: featureId, status: { in: ["idle", "failed"] } },
     data: { status: "running", stage: "reading", error: null },
   });
-  if (claimed.count === 0) return "exists";
-  runTraceInBackground(featureId);
+  if (claimed.count === 0) {
+    await gate.refund();
+    return "exists";
+  }
+  runTraceInBackground(featureId, gate);
   return "started";
 }
 
@@ -641,12 +650,11 @@ export async function startTrace(projectId: string, featureId: string): Promise<
 export async function addCustomFeature(
   projectId: string,
   rawName: string,
+  gate: UsageGate,
 ): Promise<{ result: StartTraceResult; featureId: string | null }> {
   const name = cleanFeatureName(rawName);
   let feature = await prisma.featureTrace.findUnique({ where: { projectId_name: { projectId, name } }, select: { id: true } });
   if (!feature) {
-    const used = await prisma.featureTrace.count({ where: { projectId, status: { not: "idle" } } });
-    if (used >= MAX_TRACES_PER_PROJECT) return { result: "limit", featureId: null };
     const last = await prisma.featureTrace.aggregate({ where: { projectId }, _max: { position: true } });
     try {
       feature = await prisma.featureTrace.create({
@@ -659,7 +667,7 @@ export async function addCustomFeature(
       if (!feature) throw err;
     }
   }
-  return { result: await startTrace(projectId, feature.id), featureId: feature.id };
+  return { result: await startTrace(projectId, feature.id, gate), featureId: feature.id };
 }
 
 // ---------- 读取 ----------
@@ -680,7 +688,6 @@ export async function getFeatures(projectId: string) {
       // 追踪完了但代码里没有这个功能
       notFound: f.status === "done" && content !== null && (JSON.parse(content) as TraceContent).found === false,
     })),
-    limit: { max: MAX_TRACES_PER_PROJECT, used: features.filter((f) => f.status !== "idle").length },
   };
 }
 

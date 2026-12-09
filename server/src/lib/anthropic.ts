@@ -15,6 +15,9 @@ export const MODELS = {
   concepts: "claude-haiku-5-5", // 概念清单：列出项目涉及的知识点
   quiz: "claude-haiku-5-5", // 针对代码出选择题
   defense: "claude-sonnet-5-5", // 答辩模拟：准备话题、评价回答、追问，需要跨文件推理
+  tasks: "claude-haiku-5-5", // 小改动任务：布置任务（和出题类似）
+  taskCheck: "claude-sonnet-5-5", // 小改动任务：判断学生改得对不对，需要推理改动的后果
+  mastery: "claude-haiku-5-5", // 掌握度地图：把每个文件归到全景图的某个模块
 } as const;
 
 // README 约束：单次请求不超过 10 万 token。平时按 8 万来装，留出余量。

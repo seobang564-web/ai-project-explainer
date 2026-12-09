@@ -1,4 +1,6 @@
 // 封装 fetch：自动带上 token，统一处理错误
+import { refreshUsage } from './usage'
+
 const TOKEN_KEY = 'token'
 
 export function getToken(): string | null {
@@ -27,6 +29,8 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
   const res = await fetch(`/api${path}`, { ...options, headers })
   const data = await res.json().catch(() => ({}))
+  // 除了读取以外的请求都可能用掉今天的次数，做完后让顶栏的数字更新一下
+  if (options.method && options.method !== 'GET') refreshUsage()
   if (!res.ok) {
     throw new ApiError(res.status, data.error ?? `请求失败（${res.status}）`)
   }
@@ -123,6 +127,10 @@ export interface ProjectDetail extends ProjectSummary {
   // 出过几组题、开过几场答辩模拟
   quizRoundCount: number
   defenseCount: number
+  // 布置过几组小改动任务
+  taskRoundCount: number
+  // 掌握度地图的准备状态：null 表示还没打开过
+  masteryMapStatus: OverviewStatus | null
   files: ProjectFile[]
 }
 
@@ -268,7 +276,6 @@ export interface FeaturesResponse {
   list: { status: OverviewStatus; stage: string; error: string | null } | null
   features: FeatureSummary[]
   // 每个项目最多追踪多少个功能、已经用了多少个
-  limit: { max: number; used: number }
 }
 
 export interface TraceStep {
@@ -413,7 +420,7 @@ export interface FileContent {
   // 在这个文件里问过的问题，最新的在前
   questions: FileAnswer[]
   // 每个项目最多提多少个问题、已经提了多少个、一次最多选多少行
-  limit: { max: number; used: number; maxLines: number }
+  limit: { maxLines: number }
 }
 
 export const QUESTION_MAX = 300
@@ -527,7 +534,7 @@ export interface QuizResponse {
   rounds: QuizRound[]
   stats: { total: number; answered: number; correct: number }
   // 最多出几组、已经出了几组、每组几题
-  limit: { max: number; used: number; perRound: number }
+  perRound: number
 }
 
 export function getQuiz(projectId: string) {
@@ -601,7 +608,7 @@ function defensePath(projectId: string) {
 }
 
 export function listDefenses(projectId: string) {
-  return api<{ sessions: DefenseSummary[]; limit: { max: number; used: number } }>(defensePath(projectId))
+  return api<{ sessions: DefenseSummary[] }>(defensePath(projectId))
 }
 
 // 开始一场答辩模拟（有还没结束的那一场时，直接返回那一场）
@@ -626,4 +633,155 @@ export function finishDefense(projectId: string, sessionId: string) {
   return api<{ session: DefenseSession }>(`${defensePath(projectId)}/${encodeURIComponent(sessionId)}/finish`, {
     method: 'POST',
   })
+}
+
+// ---------- 小改动任务 ----------
+
+export type TaskLevel = 'easy' | 'medium'
+export type TaskVerdict = 'pass' | 'almost' | 'fail'
+
+export interface TaskSummary {
+  id: string
+  index: number
+  level: TaskLevel
+  title: string
+  description: string
+  ref: LinkedRef
+  status: 'open' | 'passed'
+  attemptCount: number
+  lastVerdict: TaskVerdict | null
+}
+
+export interface TaskRound {
+  id: string
+  index: number
+  status: OverviewStatus
+  // 布置中走到哪一步：reading / writing:full / checking:picked
+  stage: string
+  error: string | null
+  tasks: TaskSummary[]
+}
+
+export interface TasksResponse {
+  rounds: TaskRound[]
+  stats: { total: number; tried: number; passed: number }
+  perRound: number
+}
+
+// 逐行对比的一行：same 没变 / add 你加的 / del 你删的
+export interface DiffRow {
+  type: 'same' | 'add' | 'del'
+  text: string
+  oldLine: number | null
+  newLine: number | null
+}
+
+export interface TaskAttempt {
+  index: number
+  verdict: TaskVerdict
+  feedback: {
+    summary: string
+    points: { ok: boolean; text: string; line: number | null }[]
+    nextStep: string
+  }
+  diff: DiffRow[]
+  code: string
+  createdAt: string
+}
+
+export interface TaskDetail extends TaskSummary {
+  roundIndex: number
+  // 要改的那一段原代码（按行）
+  code: { language: string; lines: string[] } | null
+  // 已经看过的提示
+  hints: string[]
+  hintsTotal: number
+  // 验收要点：通过之后才有
+  criteria: string[] | null
+  attempts: TaskAttempt[]
+  limits: { maxChars: number }
+}
+
+const tasksPath = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/tasks`
+const taskPath = (projectId: string, taskId: string) => `${tasksPath(projectId)}/${encodeURIComponent(taskId)}`
+
+export function getTasks(projectId: string) {
+  return api<TasksResponse>(tasksPath(projectId))
+}
+
+// 布置新的一组任务（正在布置时只返回当前状态）
+export function startTaskRound(projectId: string) {
+  return api<TasksResponse>(tasksPath(projectId), { method: 'POST' })
+}
+
+export function getTask(projectId: string, taskId: string) {
+  return api<{ task: TaskDetail }>(taskPath(projectId, taskId))
+}
+
+// 再看一条提示
+export function revealTaskHint(projectId: string, taskId: string) {
+  return api<{ task: TaskDetail }>(`${taskPath(projectId, taskId)}/hint`, { method: 'POST' })
+}
+
+// 提交改好的代码，等 AI 检查完再返回
+export function submitTask(projectId: string, taskId: string, code: string) {
+  return api<{ task: TaskDetail }>(`${taskPath(projectId, taskId)}/submit`, { method: 'POST', body: JSON.stringify({ code }) })
+}
+
+// ---------- 掌握度地图 ----------
+
+// unknown 还没有记录 / weak 盲区 / partial 半懂 / mastered 已掌握
+export type MasteryState = 'unknown' | 'weak' | 'partial' | 'mastered'
+
+export interface MasteryModule {
+  id: string
+  name: string
+  layer: ModuleLayer
+  responsibility: string
+  refs: LinkedRef[]
+  fileCount: number
+  state: MasteryState
+  // 0–100；还没有记录时是 null
+  score: number | null
+  records: number
+  quiz: {
+    answered: number
+    correct: number
+    wrong: { id: string; question: string; chosen: string; correct: string; explanation: string; ref: LinkedRef }[]
+  }
+  defense: {
+    answered: number
+    good: number
+    weak: {
+      sessionId: string
+      topic: string
+      question: string
+      verdict: 'partial' | 'wrong' | 'skipped'
+      feedback: string
+      keyPoints: string[]
+      ref: LinkedRef | null
+    }[]
+  }
+  tasks: { tried: number; passed: number; open: { id: string; title: string }[] }
+  concepts: { name: string; must: boolean; what: string; askedLike: string }[]
+}
+
+export interface Mastery {
+  projectName: string
+  overviewStatus: OverviewStatus | null
+  // "每个文件属于哪个模块"整理到哪了；null 表示还没整理过
+  map: { status: OverviewStatus; stage: string; error: string | null } | null
+  rules: { masteredAt: number; weakBelow: number; minRecords: number }
+  modules: MasteryModule[] | null
+  totals: { modules: number; mastered: number; partial: number; weak: number; unknown: number; records: number } | null
+  unplaced: { defense: number } | null
+}
+
+export function getMastery(projectId: string) {
+  return api<{ mastery: Mastery }>(`/projects/${encodeURIComponent(projectId)}/mastery`)
+}
+
+// 第一次打开地图时调用：让 AI 把每个文件归到模块里（已经整理过时只返回当前状态）
+export function startMastery(projectId: string) {
+  return api<{ mastery: Mastery }>(`/projects/${encodeURIComponent(projectId)}/mastery`, { method: 'POST' })
 }

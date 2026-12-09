@@ -11,6 +11,10 @@ import { markInterruptedFeatures } from "./services/features";
 import { markInterruptedGuides } from "./services/guide";
 import { markInterruptedOverviews } from "./services/overview";
 import { markInterruptedQuizzes } from "./services/quiz";
+import { markInterruptedTasks } from "./services/tasks";
+import { markInterruptedMastery } from "./services/mastery";
+import { clearInterruptedUsage, getUsage } from "./services/usage";
+import { requireAuth } from "./middleware/auth";
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 3001);
@@ -24,6 +28,11 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/projects", projectsRouter);
+
+// 今天的用量：分析和对话各用了多少次、上限多少、什么时候清零
+app.get("/api/usage", requireAuth, async (req, res) => {
+  res.json({ usage: await getUsage(req.userId!) });
+});
 
 // 统一错误处理：不把内部错误细节暴露给前端
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -55,6 +64,9 @@ await markInterruptedGuides();
 await markInterruptedConcepts();
 await markInterruptedQuizzes();
 await markInterruptedDefenses();
+await markInterruptedTasks();
+await markInterruptedMastery();
+await clearInterruptedUsage(); // 被中断的任务占的次数退回去
 
 app.listen(PORT, () => {
   console.log(`Server listening on http://localhost:${PORT}`);

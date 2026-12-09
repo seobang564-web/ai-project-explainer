@@ -106,6 +106,8 @@ function ProjectView({ project, cached }: { project: ProjectDetail; cached: bool
       <ConceptsEntry project={project} />
       <QuizEntry project={project} />
       <DefenseEntry project={project} />
+      <TasksEntry project={project} />
+      <MasteryEntry project={project} />
 
       <Section title="用了哪些语言" delay={0.1}>
         <LanguageBar project={project} colors={languageColors} />
@@ -863,5 +865,57 @@ function DependencyGroup({ manifest, items }: { manifest: string; items: Depende
         </button>
       )}
     </div>
+  )
+}
+
+// 小改动任务入口：自己动手改一小段代码，AI 检查改得对不对
+function TasksEntry({ project }: { project: ProjectDetail }) {
+  const started = project.taskRoundCount > 0
+  return (
+    <EntryCard
+      label="小改动任务"
+      text={
+        started
+          ? `已经布置过 ${project.taskRoundCount} 组任务。可以接着改，或者再布置一组。`
+          : 'AI 布置几个小任务，比如“给这个接口加一个字段”。你自己动手改，改完 AI 告诉你对不对、差在哪一行。'
+      }
+      button={started ? '继续做任务' : '布置第一组任务'}
+      to={`/projects/${project.id}/tasks`}
+      autoStart={!started}
+      color="bg-pop-green"
+      delay={0.35}
+      icon={
+        <>
+          <path d="M17.5 5.5l5 5L11 22l-6 1 1-6z" />
+          <path d="M15 8l5 5" />
+        </>
+      }
+    />
+  )
+}
+
+// 掌握度地图入口：哪些模块已经掌握、哪些是盲区
+function MasteryEntry({ project }: { project: ProjectDetail }) {
+  const ready = project.overviewStatus === 'done'
+  return (
+    <EntryCard
+      label="掌握度地图"
+      text={
+        ready
+          ? '一张小岛地图：答对的题、答辩里讲清楚的问题、改出来的任务，会让对应模块的雾散开。盲区一眼就能看到，还能导出成答辩准备材料。'
+          : '一张小岛地图，显示哪些模块已经掌握、哪些是盲区。地图上的模块来自项目全景图，所以要先生成全景图。'
+      }
+      button={ready ? '打开地图' : '查看地图'}
+      to={`/projects/${project.id}/mastery`}
+      autoStart={false}
+      color="bg-pop-blue"
+      delay={0.4}
+      icon={
+        <>
+          <path d="M4 7.5l6.5-2.5 7 2.5L24 5v15.5L17.5 23l-7-2.5L4 23z" />
+          <path d="M10.5 5v15.5M17.5 7.5V23" />
+        </>
+      }
+    />
   )
 }
