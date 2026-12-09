@@ -1,0 +1,169 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  projects     Project[]
+}
+
+// 一个导入的项目。解析结果（技术栈、依赖、统计）直接存在这里，后续功能复用，不重复解析。
+model Project {
+  id           String        @id @default(cuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  source       String // "zip" 或 "github"
+  sourceUrl    String? // GitHub 链接；zip 上传时为空
+  contentHash  String // 所有保留文件的路径 + 内容的 SHA-256，用来识别"同一份代码"
+  techStack    String // JSON：{ languages: [...], technologies: [...] }
+  dependencies String // JSON：[{ name, version, kind, ecosystem, manifest, line }]
+  skipped      String // JSON：各种原因跳过的文件数
+  fileCount    Int
+  totalLines   Int
+  totalTokens  Int // 估算值
+  chunkCount   Int
+  skippedCount Int
+  createdAt    DateTime      @default(now())
+  files        ProjectFile[]
+  overview     ProjectOverview?
+  featureList  FeatureList?
+  features     FeatureTrace[]
+  fileGuide    FileGuide?
+  questions    FileQuestion[]
+
+  // 同一个用户重复导入同一份代码时，直接返回已有项目
+  @@unique([userId, contentHash])
+}
+
+// 项目里保留下来的一个文本文件
+model ProjectFile {
+  id            String      @id
+  projectId     String
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  path          String // 相对项目根目录，用 / 分隔
+  language      String
+  content       String
+  lineCount     Int
+  sizeBytes     Int
+  tokenEstimate Int
+  summary       String? // JSON：AI 写的文件摘要。只有大项目（一次请求放不下）才会生成
+  chunks        CodeChunk[]
+  questions     FileQuestion[]
+
+  @@unique([projectId, path])
+}
+
+// 一个文件切出来的一块。不重复存内容，只记起止行号（从 1 开始，含两端）。
+model CodeChunk {
+  id            String      @id @default(cuid())
+  fileId        String
+  file          ProjectFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  index         Int
+  startLine     Int
+  endLine       Int
+  tokenEstimate Int
+
+  @@unique([fileId, index])
+}
+
+// AI 生成的项目全景图。一个项目只有一份，生成一次后存在这里，之后直接复用。
+model ProjectOverview {
+  id           String   @id @default(cuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "running" 生成中 / "done" 完成 / "failed" 失败
+  stage        String   @default("") // 生成到哪一步了，给前端显示进度用
+  model        String   @default("") // 生成全景图用的模型 ID
+  content      String? // JSON：全景图内容（完成后才有）
+  coverage     String? // JSON：AI 实际读了多少文件、丢弃了多少对不上的行号
+  error        String? // 失败原因（可以直接显示给用户的那种）
+  inputTokens  Int      @default(0) // 所有请求加起来的输入 token（官方返回值）
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// "按功能追踪"的功能清单：AI 列出这个项目有哪些功能。一个项目只列一次，这里记录列清单这件事的状态。
+// 清单里的每个功能是下面 FeatureTrace 表里的一行。
+model FeatureList {
+  id           String   @id @default(cuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "running" 生成中 / "done" 完成 / "failed" 失败
+  stage        String   @default("") // 生成到哪一步了
+  error        String? // 失败原因（可以直接显示给用户的那种）
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// 一个功能，以及它的完整链路（从界面操作到接口、数据库再返回）。每个功能只追踪一次，结果存在这里。
+model FeatureTrace {
+  id           String   @id @default(cuid())
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name         String // 功能名，例如"登录"
+  description  String   @default("") // 一句话说明
+  source       String // "ai" AI 列出来的 / "custom" 学生自己输入的
+  position     Int      @default(0) // 在清单里的顺序
+  status       String   @default("idle") // "idle" 还没追踪 / "running" 追踪中 / "done" 完成 / "failed" 失败
+  stage        String   @default("") // 追踪到哪一步了，给前端显示进度用
+  model        String   @default("") // 生成链路用的模型 ID
+  content      String? // JSON：链路内容（完成后才有）
+  coverage     String? // JSON：AI 实际读了哪些文件、丢弃了多少对不上的代码定位
+  error        String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // 同一个项目里功能名不重复
+  @@unique([projectId, name])
+}
+
+// "文件讲解"：每个文件是干嘛的（存在 ProjectFile.summary 里）、文件之间谁用到了谁（存在这里的 relations 里）。
+// 一个项目只生成一次，这里记录生成这件事的状态。
+model FileGuide {
+  id           String   @id @default(cuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "running" 生成中 / "done" 完成 / "failed" 失败
+  stage        String   @default("") // 生成到哪一步了
+  relations    String? // JSON：[{ from, to, line, source }]，文件之间的引用关系（完成后才有）
+  error        String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// 学生对某个文件里选中的几行代码提的一个问题，以及 AI 的回答。存下来当历史记录，同样的问题不重复问 AI。
+model FileQuestion {
+  id           String      @id @default(cuid())
+  projectId    String
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fileId       String
+  file         ProjectFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  startLine    Int // 选中的第一行（从 1 开始）
+  endLine      Int // 选中的最后一行（包含）
+  question     String
+  answer       String // JSON：{ answer, lines: [{ startLine, endLine, note }], related: [{ path, why }] }
+  model        String
+  inputTokens  Int         @default(0)
+  outputTokens Int         @default(0)
+  createdAt    DateTime    @default(now())
+
+  @@index([fileId])
+  @@index([projectId])
+}
