@@ -1,6 +1,6 @@
 // 项目详情页两边的侧栏（只在宽屏显示）：
 // 左边是"学习路线"，右边是三张小卡（掌握度小岛、今天的能量、下一步），底下各有一小片漂浮图形。
-// 数据都来自已有的接口，只读不写：不调用 AI，也不占每日次数。
+// 数据都来自已有的接口，只读不写，不调用 AI。
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'motion/react'
@@ -8,7 +8,6 @@ import { getMastery, type Mastery, type MasteryModule, type MasteryState, type P
 import { MAP_HEIGHT, MAP_SRC, MAP_WIDTH, REGIONS } from '../mastery/regions'
 import { STATES } from '../mastery/states'
 import { projectSteps, type ProjectStep } from '../projectSteps'
-import { USAGE_NAMES, useUsage, type UsageKind } from '../usage'
 import { useMediaQuery } from '../useMediaQuery'
 import type { ShapeSpec } from './FloatingShapes'
 import { bouncy, cardVariants, railVariants, soft, useTilt } from './railMotion'
@@ -209,7 +208,6 @@ export function InfoRail({ project }: { project: ProjectDetail }) {
     <RailShell shapes={RIGHT_SHAPES}>
       <motion.div className="flex flex-col gap-3.5" variants={railVariants} initial={reduce ? false : 'hidden'} animate="show">
         <MasteryCard project={project} />
-        <EnergyCard />
         <NextCard project={project} />
       </motion.div>
     </RailShell>
@@ -355,92 +353,6 @@ function MasteryCard({ project }: { project: ProjectDetail }) {
         </Link>
       </motion.div>
     </motion.div>
-  )
-}
-
-const ENERGY_COLORS: Record<UsageKind, string> = { analysis: 'bg-pop-blue', chat: 'bg-pop-pink' }
-const ENERGY_KINDS: UsageKind[] = ['analysis', 'chat']
-
-// 离恢复还有多久，例如 "8 小时 20 分后恢复"
-function resetText(resetAt: string, now: number): string {
-  const minutes = Math.max(0, Math.ceil((new Date(resetAt).getTime() - now) / 60_000))
-  if (minutes === 0) return '马上恢复'
-  const h = Math.floor(minutes / 60)
-  const m = minutes % 60
-  if (h === 0) return `${m} 分钟后恢复`
-  return m === 0 ? `${h} 小时后恢复` : `${h} 小时 ${m} 分后恢复`
-}
-
-// 今天的能量：分析和对话各还剩多少次
-function EnergyCard() {
-  const reduce = useReducedMotion()
-  const usage = useUsage()
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000)
-    return () => clearInterval(timer)
-  }, [])
-
-  return (
-    <motion.section variants={cardVariants} aria-label="今天的能量" className="rounded-card bg-surface p-5">
-      <div>
-        <h2 className="flex items-center gap-2 text-lg text-ink">
-          <motion.span
-            aria-hidden="true"
-            className="flex size-7 items-center justify-center rounded-full bg-pop-yellow"
-            animate={reduce ? undefined : { rotate: [0, -14, 10, 0] }}
-            transition={{ duration: 0.7, delay: 1.1, repeat: Infinity, repeatDelay: 5 }}
-          >
-            <svg viewBox="0 0 16 16" className="size-4" fill="var(--color-ink)">
-              <path d="M9.3 1L3 9.2h4L6.3 15 13 6.6H8.8z" />
-            </svg>
-          </motion.span>
-          今天的能量
-        </h2>
-      </div>
-
-      <ul className="mt-3.5 space-y-3">
-        {ENERGY_KINDS.map((kind, i) => {
-          const max = usage?.[kind].max ?? 0
-          const left = usage ? Math.max(0, max - usage[kind].used) : 0
-          const empty = usage !== null && left === 0
-          return (
-            <li key={kind}>
-              <p className="flex items-baseline gap-1.5 font-display font-bold text-ink">
-                <span className="text-3xl leading-none">{usage ? <SpringNumber value={left} /> : '–'}</span>
-                <span className="text-sm text-muted">
-                  {usage ? `/ ${max} ` : ''}次{USAGE_NAMES[kind]}
-                </span>
-              </p>
-              <div aria-hidden="true" className="relative mt-2 h-3.5 overflow-hidden rounded-full bg-ink/8">
-                {/* 查到用量之后才画，这样每次都是从空的一下子充满 */}
-                {usage && max > 0 && (
-                  <motion.div
-                    className={`relative h-full origin-left overflow-hidden rounded-full ${empty ? 'bg-pop-coral' : ENERGY_COLORS[kind]}`}
-                    initial={reduce ? false : { scaleX: 0 }}
-                    animate={{ scaleX: Math.max(left / max, 0.04) }}
-                    transition={{ type: 'spring', stiffness: 120, damping: 14, delay: reduce ? 0 : 0.3 + i * 0.12 }}
-                  >
-                    {/* 充满之后扫过一道光 */}
-                    {!reduce && (
-                      <motion.span
-                        className="absolute inset-y-0 w-1/3 bg-linear-to-r from-transparent via-white/60 to-transparent"
-                        initial={{ x: '-120%' }}
-                        animate={{ x: '420%' }}
-                        transition={{ duration: 1.1, ease: 'easeInOut', delay: 1.1 + i * 0.15, repeat: Infinity, repeatDelay: 6 }}
-                      />
-                    )}
-                  </motion.div>
-                )}
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-      <p className="mt-3 text-xs text-muted" title="看已经生成好的内容不花能量。">
-        {usage ? resetText(usage.resetAt, now) : '每天 0 点恢复'}
-      </p>
-    </motion.section>
   )
 }
 

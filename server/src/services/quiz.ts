@@ -12,7 +12,6 @@ import { AiError, askJson, countRequestTokens, describeAiError, MODELS, REQUEST_
 import { prisma } from "../lib/prisma";
 import { estimateTokens, splitLines } from "./chunker";
 import { TraceRefChecker, tryFullMaterial } from "./features";
-import type { UsageGate } from "./usage";
 import {
   DATA_NOTICE,
   isUniqueViolation,
@@ -306,13 +305,11 @@ async function generateRound(roundId: string): Promise<void> {
   ]);
 }
 
-function runInBackground(roundId: string, gate: UsageGate): void {
+function runInBackground(roundId: string): void {
   void (async () => {
     try {
       await generateRound(roundId);
-      await gate.commit();
     } catch (err) {
-      await gate.refund(); // 没做成，不算次数
       console.error("[quiz] failed", roundId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
       await prisma.quizRound
         .update({ where: { id: roundId }, data: { status: "failed", stage: "", error: describeAiError(err) } })
@@ -321,15 +318,13 @@ function runInBackground(roundId: string, gate: UsageGate): void {
   })();
 }
 
-export type StartQuizResult = "started" | "running" | "limit";
+export type StartQuizResult = "started" | "running";
 
-// 出新的一组题。正在出题时什么都不做；上一组失败了就重试那一组；今天的分析次数用完了返回 limit。
-// 调用前要先确认项目属于当前用户。
-export async function startQuizRound(projectId: string, gate: UsageGate): Promise<StartQuizResult> {
+// 出新的一组题。正在出题时什么都不做；上一组失败了就重试那一组。
+// 调用前要先确认项目存在。
+export async function startQuizRound(projectId: string): Promise<StartQuizResult> {
   const rounds = await prisma.quizRound.findMany({ where: { projectId }, select: { id: true, index: true, status: true } });
   if (rounds.some((r) => r.status === "running")) return "running";
-  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
-  if (!(await gate.reserve())) return "limit";
 
   const failed = rounds.find((r) => r.status === "failed");
   if (failed) {
@@ -339,10 +334,9 @@ export async function startQuizRound(projectId: string, gate: UsageGate): Promis
       data: { status: "running", stage: "reading", error: null },
     });
     if (claimed.count === 0) {
-      await gate.refund();
       return "running";
     }
-    runInBackground(failed.id, gate);
+    runInBackground(failed.id);
     return "started";
   }
 
@@ -351,11 +345,10 @@ export async function startQuizRound(projectId: string, gate: UsageGate): Promis
   try {
     created = await prisma.quizRound.create({ data: { projectId, index, status: "running", stage: "reading" }, select: { id: true } });
   } catch (err) {
-    await gate.refund();
     if (isUniqueViolation(err)) return "running"; // 两个请求同时到达，另一个已经开始了
     throw err;
   }
-  runInBackground(created.id, gate);
+  runInBackground(created.id);
   return "started";
 }
 

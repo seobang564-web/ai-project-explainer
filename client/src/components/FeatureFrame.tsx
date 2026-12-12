@@ -1,11 +1,11 @@
 // 各功能页（全景图、功能追踪、文件讲解……）共用的页面外壳：
 // 顶栏 + 中间的页面内容 + 宽屏时两边的说明侧栏。侧栏里只放这个功能自己的内容：
-// 左边是"这一页是干嘛的、怎么用、花不花次数"，右边是"重点看什么、答辩时可能怎么问、小提示"；
+// 左边是"这一页是干嘛的、怎么用"，右边是"重点看什么、答辩时可能怎么问、小提示"；
 // 屏幕又宽又高时，左边多一张"这一页的词"，右边多一张"看完你应该能"。
 // 说明文字在 src/featureGuides.ts 里，是写好的固定内容，不调用 AI。
 import type { ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { FEATURE_GUIDES, type CostKind, type FeatureGuide, type GuideKey } from '../featureGuides'
+import { FEATURE_GUIDES, type FeatureGuide, type GuideKey } from '../featureGuides'
 import { STEP_LOOKS } from '../projectSteps'
 import { useMediaQuery } from '../useMediaQuery'
 import { AppHeader } from './AppHeader'
@@ -98,14 +98,13 @@ function RailColumn({ children, kinds }: { children: ReactNode; kinds: ShapeKind
   )
 }
 
-// ---------- 左栏：是什么、怎么用、花不花次数 ----------
+// ---------- 左栏：是什么、怎么用 ----------
 
 function GuideLeft({ guide, roomy }: { guide: FeatureGuide; roomy: boolean }) {
   return (
     <RailColumn kinds={guide.shapes[0]}>
       <WhatCard guide={guide} />
       <HowCard guide={guide} />
-      <CostCard guide={guide} />
       {roomy && <TermsCard guide={guide} />}
     </RailColumn>
   )
@@ -180,44 +179,6 @@ function HowCard({ guide }: { guide: FeatureGuide }) {
           </motion.li>
         ))}
       </ol>
-    </motion.section>
-  )
-}
-
-const COST_PILLS: Record<CostKind, { text: string; color: string }> = {
-  analysis: { text: '1 次分析', color: 'bg-pop-blue' },
-  chat: { text: '1 次对话', color: 'bg-pop-pink' },
-  free: { text: '不花', color: 'bg-pop-green' },
-}
-
-// 这一页的操作花不花今天的次数
-function CostCard({ guide }: { guide: FeatureGuide }) {
-  const reduce = useReducedMotion()
-  return (
-    <motion.section variants={cardVariants} aria-label="花不花次数" className="rounded-card bg-surface p-5">
-      <h2 className="flex items-center gap-2 text-lg text-ink">
-        <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-full bg-pop-yellow">
-          <svg viewBox="0 0 16 16" className="size-4" fill="var(--color-ink)">
-            <path d="M9.3 1L3 9.2h4L6.3 15 13 6.6H8.8z" />
-          </svg>
-        </span>
-        花不花次数
-      </h2>
-      <ul className="mt-3.5 space-y-2.5">
-        {guide.costs.map((cost, i) => (
-          <li key={cost.action} className="flex items-center justify-between gap-3 text-sm">
-            <span className="min-w-0 text-ink">{cost.action}</span>
-            <motion.span
-              className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold text-ink ${COST_PILLS[cost.kind].color}`}
-              initial={reduce ? false : { scale: 0 }}
-              animate={{ scale: 1 }}
-              transition={{ ...bouncy, delay: reduce ? 0 : 0.9 + i * 0.1 }}
-            >
-              {COST_PILLS[cost.kind].text}
-            </motion.span>
-          </li>
-        ))}
-      </ul>
     </motion.section>
   )
 }

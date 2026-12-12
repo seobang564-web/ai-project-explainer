@@ -1,17 +1,4 @@
-// 封装 fetch：自动带上 token，统一处理错误
-import { refreshUsage } from './usage'
-
-const TOKEN_KEY = 'token'
-
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY)
-}
-
-export function setToken(token: string | null) {
-  if (token) localStorage.setItem(TOKEN_KEY, token)
-  else localStorage.removeItem(TOKEN_KEY)
-}
-
+// 封装 fetch：统一处理错误。后端就在这台电脑上，不需要登录
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -24,27 +11,46 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const headers = new Headers(options.headers)
   // 上传文件用 FormData，浏览器会自己设置 Content-Type（带分隔符），这里不能覆盖
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
-  const token = getToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
 
-  const res = await fetch(`/api${path}`, { ...options, headers })
+  let res: Response
+  try {
+    res = await fetch(`/api${path}`, { ...options, headers })
+  } catch {
+    throw new ApiError(0, '连不上本机的后端。请确认 server 已经启动（见 README 的“启动”一节）')
+  }
   const data = await res.json().catch(() => ({}))
-  // 除了读取以外的请求都可能用掉今天的次数，做完后让顶栏的数字更新一下
-  if (options.method && options.method !== 'GET') refreshUsage()
   if (!res.ok) {
-    throw new ApiError(res.status, data.error ?? `请求失败（${res.status}）`)
+    // 后端没开时，开发服务器的转发会返回 5xx 且没有内容
+    const fallback = res.status >= 500 ? '本机的后端没有响应。请确认 server 已经启动' : `请求失败（${res.status}）`
+    throw new ApiError(res.status, data.error ?? fallback)
   }
   return data as T
 }
 
-export interface User {
-  id: string
-  email: string
+// ---------- 设置：使用者自己的 Claude API key ----------
+
+// 后端只告诉前端"有没有、从哪来、末四位"，不会返回完整的 key
+export interface ApiKeyStatus {
+  configured: boolean
+  source: 'app' | 'env' | null // app：在设置里填的；env：写在 server/.env 里的
+  hint: string | null // 末四位
 }
 
-export interface AuthResponse {
-  token: string
-  user: User
+export function getSettings() {
+  return api<{ apiKey: ApiKeyStatus }>('/settings')
+}
+
+// 保存 key。后端会先检测它能不能用，不能用时抛出带原因的错误
+export function saveApiKey(key: string) {
+  return api<{ apiKey: ApiKeyStatus }>('/settings/api-key', { method: 'PUT', body: JSON.stringify({ key }) })
+}
+
+export function clearApiKey() {
+  return api<{ apiKey: ApiKeyStatus }>('/settings/api-key', { method: 'DELETE' })
+}
+
+export function testApiKey() {
+  return api<{ ok: true }>('/settings/api-key/test', { method: 'POST' })
 }
 
 // ---------- 项目 ----------
@@ -106,10 +112,10 @@ export interface SkippedCounts {
   ignoredDir: number
   ignoredFile: number
   binary: number
-  tooLarge: number
+  tooLarge?: number // 旧版本导入的项目才有
   generated: number
   encoding: number
-  overLimit: number
+  overLimit?: number // 旧版本导入的项目才有
 }
 
 export interface ProjectDetail extends ProjectSummary {
@@ -139,8 +145,6 @@ export interface ImportResponse {
   // true 表示这份代码之前导入过，直接用了已有的解析结果
   cached: boolean
 }
-
-export const MAX_ZIP_BYTES = 100 * 1024 * 1024
 
 export function listProjects() {
   return api<{ projects: ProjectSummary[] }>('/projects')

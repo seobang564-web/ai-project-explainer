@@ -181,8 +181,8 @@ async function assignFiles(projectId: string): Promise<void> {
 export type StartMasteryResult = "started" | "exists" | "no_overview";
 
 // 开始整理"文件属于哪个模块"。整理过、或者正在整理，就什么都不做。
-// 每个项目只做一次，而且只发文件名和一句说明，很便宜，所以不占每日的分析次数。
-// 调用前要先确认项目属于当前用户。
+// 每个项目只做一次，而且只发文件名和一句说明，很便宜。
+// 调用前要先确认项目存在。
 export async function startMastery(projectId: string): Promise<StartMasteryResult> {
   if (!(await loadModules(projectId))) return "no_overview";
   const existing = await prisma.masteryMap.findUnique({ where: { projectId }, select: { status: true } });

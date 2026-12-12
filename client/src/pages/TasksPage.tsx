@@ -24,11 +24,9 @@ import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
 import { FailedCard, PrimaryButton, ProgressSteps } from '../components/GenerationCards'
 import { RichText } from '../components/RichText'
 import { SHAPES as ICONS } from '../components/Shapes'
-import { UsageNote } from '../components/UsageBits'
 import { IntroCard, RefLink, SectionHeading, StatPills, ThinkingDots, type IntroPoint } from '../components/VerifyBits'
 import { fileKind, POP_CYCLE } from '../fileKinds'
 import { rangeText } from '../text'
-import { useUsageLeft } from '../usage'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
 const bouncy = { type: 'spring', stiffness: 420, damping: 16 } as const
@@ -76,7 +74,6 @@ export function TasksPage() {
   const [state, setState] = useState<ListState>({ status: 'loading' })
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
-  const noneLeft = useUsageLeft('analysis') === 0
   const reduce = useReducedMotion()
 
   const start = useCallback(async () => {
@@ -175,13 +172,8 @@ export function TasksPage() {
               button="布置第一组任务"
               onStart={start}
               starting={starting}
-              disabled={noneLeft}
               error={startError}
-            >
-              <p className="mt-3">
-                <UsageNote kind="analysis" />
-              </p>
-            </IntroCard>
+            />
           )}
 
           {rounds.map((round) => (
@@ -193,15 +185,14 @@ export function TasksPage() {
               <motion.button
                 type="button"
                 onClick={start}
-                disabled={starting || noneLeft}
-                whileHover={reduce || starting || noneLeft ? undefined : { y: -2 }}
-                whileTap={reduce || starting || noneLeft ? undefined : { scale: 0.94 }}
+                disabled={starting}
+                whileHover={reduce || starting ? undefined : { y: -2 }}
+                whileTap={reduce || starting ? undefined : { scale: 0.94 }}
                 transition={bouncy}
                 className="rounded-full border-2 border-dashed border-ink bg-pop-green/30 px-5 py-2 font-bold text-ink disabled:opacity-60"
               >
                 {starting ? '正在开始…' : '＋ 再布置一组'}
               </motion.button>
-              <UsageNote kind="analysis" />
             </div>
           )}
           {rounds.length > 0 && startError && (
@@ -374,7 +365,6 @@ function Workbench({ projectId, task, onChange }: { projectId: string; task: Tas
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [hinting, setHinting] = useState(false)
-  const noneLeft = useUsageLeft('chat') === 0
   const resultRef = useRef<HTMLDivElement>(null)
   const level = LEVELS[task.level] ?? LEVELS.easy
   const unchanged = code.replace(/\s+/g, '') === original.replace(/\s+/g, '')
@@ -491,7 +481,7 @@ function Workbench({ projectId, task, onChange }: { projectId: string; task: Tas
               >
                 {task.hints.length === 0 ? '看第 1 条提示' : `再看一条（第 ${task.hints.length + 1} 条）`}
               </motion.button>
-              <span className="text-sm text-ink/75">共 {task.hintsTotal} 条，一条比一条具体。看提示不占次数。</span>
+              <span className="text-sm text-ink/75">共 {task.hintsTotal} 条，一条比一条具体。</span>
             </div>
           ) : (
             <p className="mt-4 text-sm text-ink/75">提示都看完了。还是卡住的话，先提交一次，看看 AI 说差在哪。</p>
@@ -551,10 +541,9 @@ function Workbench({ projectId, task, onChange }: { projectId: string; task: Tas
         {!passed && (
           <div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <PrimaryButton onClick={submit} disabled={submitting || unchanged || noneLeft}>
+              <PrimaryButton onClick={submit} disabled={submitting || unchanged}>
                 {submitting ? 'AI 正在检查…' : last ? '再提交一次' : '提交检查'}
               </PrimaryButton>
-              <UsageNote kind="chat" />
             </div>
             <p className="mt-2 text-sm text-muted">
               {unchanged ? '先在上面的框里改代码，改了才能提交。' : '提交后 AI 只会读你的代码，不会运行它。'}

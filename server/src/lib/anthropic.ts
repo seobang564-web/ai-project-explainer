@@ -1,5 +1,9 @@
-// 调用 Claude 的统一入口。API key 只从后端环境变量（server/.env）读取，
-// 不会出现在任何接口的返回值里，也不会进前端。
+// 调用 Claude 的统一入口。
+//
+// API key 由使用者自己提供，有两个来源，前一个优先：
+//   1. 在页面的"设置"里填的（存在本机数据库的 Setting 表里，见 services/settings.ts）
+//   2. server/.env 里的 ANTHROPIC_API_KEY
+// key 只在后端使用，不会原样出现在任何接口的返回值里（页面上只显示末四位）。
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
@@ -20,20 +24,48 @@ export const MODELS = {
   mastery: "claude-haiku-5-5", // 掌握度地图：把每个文件归到全景图的某个模块
 } as const;
 
-// README 约束：单次请求不超过 10 万 token。平时按 8 万来装，留出余量。
+// 单次请求不超过 10 万 token（为了讲解质量和速度；大项目会自动拆成多次）。平时按 8 万来装，留出余量。
 export const REQUEST_TOKEN_BUDGET = 80_000;
 export const REQUEST_TOKEN_HARD_LIMIT = 100_000;
 
-export function hasApiKey(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY?.trim());
-}
-
+// 在"设置"里填的 key。服务器启动时从数据库读进来，之后每次保存或清除时更新（见 services/settings.ts）
+let savedKey: string | null = null;
 let client: Anthropic | null = null;
 
-// 第一次用到时才创建。SDK 会自己读取环境变量 ANTHROPIC_API_KEY。
+export function setSavedApiKey(key: string | null): void {
+  savedKey = key?.trim() || null;
+  client = null; // 下次调用时用新的 key 重新创建
+}
+
+// 现在用的是哪个 key、从哪来的；都没有时返回 null
+export function currentApiKey(): { key: string; source: "app" | "env" } | null {
+  if (savedKey) return { key: savedKey, source: "app" };
+  const fromEnv = process.env.ANTHROPIC_API_KEY?.trim();
+  return fromEnv ? { key: fromEnv, source: "env" } : null;
+}
+
+export function hasApiKey(): boolean {
+  return currentApiKey() !== null;
+}
+
+// 第一次用到时才创建
 export function getAnthropic(): Anthropic {
-  client ??= new Anthropic();
+  client ??= new Anthropic({ apiKey: currentApiKey()?.key ?? null });
   return client;
+}
+
+// 检测一个 key 能不能用：请求一次模型列表（不花钱）。能用返回 null，不能用返回可以给使用者看的原因
+export async function checkApiKey(key: string): Promise<string | null> {
+  try {
+    await new Anthropic({ apiKey: key, maxRetries: 1, timeout: 20_000 }).models.list({ limit: 1 });
+    return null;
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError) return "这个 key 无效。请确认复制完整，没有多余的空格";
+    if (err instanceof Anthropic.PermissionDeniedError) return "这个 key 没有权限调用 Claude，请到 Claude 控制台检查";
+    if (err instanceof Anthropic.APIConnectionError) return "连不上 Claude 的服务，没法检测。请检查网络后再试";
+    if (err instanceof Anthropic.RateLimitError) return "Claude 的服务现在请求太多，过一会儿再检测";
+    return "检测失败，请稍后再试";
+  }
 }
 
 // 可以直接显示给用户看的 AI 错误（不含内部细节）
@@ -76,7 +108,7 @@ interface AskOptions<Schema extends z.ZodType> {
 }
 
 // 发一次请求，让模型按固定的 JSON 结构回答。
-// 发送前先数 token，超过 10 万直接拒绝，保证不会违反 README 的约束。
+// 发送前先数 token，超过 10 万直接拒绝，调用方会把内容拆小后重试。
 export async function askJson<Schema extends z.ZodType>(
   options: AskOptions<Schema>,
 ): Promise<{ data: z.infer<Schema>; usage: AiUsage; requestTokens: number }> {
@@ -133,7 +165,7 @@ export async function askJson<Schema extends z.ZodType>(
 export function describeAiError(err: unknown): string {
   if (err instanceof AiError) return err.message;
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-    return "AI 服务的密钥无效或没有权限，请检查 server/.env 里的 ANTHROPIC_API_KEY";
+    return "API key 无效或没有权限。请点右上角的“设置”重新填一个";
   }
   if (err instanceof Anthropic.RateLimitError) return "AI 服务现在请求太多，请过一会儿再试";
   if (err instanceof Anthropic.APIConnectionError) return "连不上 AI 服务，请检查网络后重试";

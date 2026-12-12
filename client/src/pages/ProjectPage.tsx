@@ -487,10 +487,10 @@ const SKIP_LABELS: Record<keyof SkippedCounts, string> = {
   ignoredDir: '依赖和构建目录里的文件',
   ignoredFile: '锁文件、日志、.env 等',
   binary: '图片等二进制文件',
-  tooLarge: '超过 5MB 的文件',
+  tooLarge: '当时超过大小上限的文件',
   generated: '压缩或生成的代码',
   encoding: '无法识别编码的文件',
-  overLimit: '超出数量上限的文件',
+  overLimit: '当时超出数量上限的文件',
 }
 
 function Pipeline({ project }: { project: ProjectDetail }) {
@@ -501,7 +501,7 @@ function Pipeline({ project }: { project: ProjectDetail }) {
     { value: project.fileCount, unit: '个', label: `保留下来的文件，共 ${formatNumber(project.totalLines)} 行`, color: 'bg-pop-yellow' },
     { value: project.chunkCount, unit: '块', label: `切分后的代码块，约 ${formatCompact(project.totalTokens)} token`, color: 'bg-pop-green' },
   ]
-  const skippedParts = (Object.keys(SKIP_LABELS) as (keyof SkippedCounts)[]).filter((k) => project.skipped[k] > 0)
+  const skippedParts = (Object.keys(SKIP_LABELS) as (keyof SkippedCounts)[]).filter((k) => (project.skipped[k] ?? 0) > 0)
 
   return (
     <section aria-label="导入结果" className="mt-10 rounded-card bg-surface p-6 sm:p-8">
@@ -546,7 +546,7 @@ function Pipeline({ project }: { project: ProjectDetail }) {
           {skippedParts.map((k, i) => (
             <span key={k}>
               {i > 0 && '，'}
-              {SKIP_LABELS[k]} <span className="font-semibold text-ink">{formatNumber(project.skipped[k])}</span> 个
+              {SKIP_LABELS[k]} <span className="font-semibold text-ink">{formatNumber(project.skipped[k] ?? 0)}</span> 个
             </span>
           ))}
           。

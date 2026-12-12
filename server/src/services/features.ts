@@ -27,6 +27,7 @@ import {
   attr,
   DATA_NOTICE,
   isUniqueViolation,
+  type StartResult,
   loadProject,
   normalizePath,
   renderFacts,
@@ -38,7 +39,6 @@ import {
   type LoadedFile,
   type LoadedProject,
 } from "./overview";
-import type { StartResult, UsageGate } from "./usage";
 
 // ---------- 限制 ----------
 
@@ -292,17 +292,14 @@ async function generateList(projectId: string): Promise<void> {
   ]);
 }
 
-// 开始列功能清单。已经列过、或者正在列，就什么都不做。调用前要先确认项目属于当前用户。
-export async function startFeatureList(projectId: string, gate: UsageGate): Promise<StartResult> {
+// 开始列功能清单。已经列过、或者正在列，就什么都不做。调用前要先确认项目存在。
+export async function startFeatureList(projectId: string): Promise<StartResult> {
   const existing = await prisma.featureList.findUnique({ where: { projectId }, select: { status: true } });
   if (existing && existing.status !== "failed") return "exists";
-  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
-  if (!(await gate.reserve())) return "limit";
   if (!existing) {
     try {
       await prisma.featureList.create({ data: { projectId, status: "running", stage: "reading" } });
     } catch (err) {
-      await gate.refund();
       if (isUniqueViolation(err)) return "exists"; // 两个请求同时到达，另一个已经开始了
       throw err;
     }
@@ -312,16 +309,13 @@ export async function startFeatureList(projectId: string, gate: UsageGate): Prom
       data: { status: "running", stage: "reading", error: null },
     });
     if (claimed.count === 0) {
-      await gate.refund();
       return "exists";
     }
   }
   void (async () => {
     try {
       await generateList(projectId);
-      await gate.commit();
     } catch (err) {
-      await gate.refund(); // 没做成，不算次数
       console.error("[features] list failed", projectId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
       await prisma.featureList
         .update({ where: { projectId }, data: { status: "failed", stage: "", error: describeAiError(err) } })
@@ -607,13 +601,11 @@ async function generateTrace(featureId: string): Promise<void> {
   });
 }
 
-function runTraceInBackground(featureId: string, gate: UsageGate): void {
+function runTraceInBackground(featureId: string): void {
   void (async () => {
     try {
       await generateTrace(featureId);
-      await gate.commit();
     } catch (err) {
-      await gate.refund(); // 没做成，不算次数
       console.error("[features] trace failed", featureId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
       await prisma.featureTrace
         .update({ where: { id: featureId }, data: { status: "failed", stage: "", error: describeAiError(err) } })
@@ -622,27 +614,24 @@ function runTraceInBackground(featureId: string, gate: UsageGate): void {
   })();
 }
 
-export type StartTraceResult = "started" | "exists" | "not_found" | "limit";
+export type StartTraceResult = "started" | "exists" | "not_found";
 
-// 开始追踪一个功能。已经追踪过、或者正在追踪，就什么都不做（每个功能只追踪一次）；今天的分析次数用完了返回 limit。
-// 调用前要先确认项目属于当前用户。
-export async function startTrace(projectId: string, featureId: string, gate: UsageGate): Promise<StartTraceResult> {
+// 开始追踪一个功能。已经追踪过、或者正在追踪，就什么都不做（每个功能只追踪一次）。
+// 调用前要先确认项目存在。
+export async function startTrace(projectId: string, featureId: string): Promise<StartTraceResult> {
   const feature = await prisma.featureTrace.findFirst({ where: { id: featureId, projectId }, select: { status: true } });
   if (!feature) return "not_found";
   if (feature.status === "running" || feature.status === "done") return "exists";
 
-  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
-  if (!(await gate.reserve())) return "limit";
   // 用"只更新还没开始的记录"来保证同时点两次也只会启动一个任务
   const claimed = await prisma.featureTrace.updateMany({
     where: { id: featureId, status: { in: ["idle", "failed"] } },
     data: { status: "running", stage: "reading", error: null },
   });
   if (claimed.count === 0) {
-    await gate.refund();
     return "exists";
   }
-  runTraceInBackground(featureId, gate);
+  runTraceInBackground(featureId);
   return "started";
 }
 
@@ -650,7 +639,6 @@ export async function startTrace(projectId: string, featureId: string, gate: Usa
 export async function addCustomFeature(
   projectId: string,
   rawName: string,
-  gate: UsageGate,
 ): Promise<{ result: StartTraceResult; featureId: string | null }> {
   const name = cleanFeatureName(rawName);
   let feature = await prisma.featureTrace.findUnique({ where: { projectId_name: { projectId, name } }, select: { id: true } });
@@ -667,7 +655,7 @@ export async function addCustomFeature(
       if (!feature) throw err;
     }
   }
-  return { result: await startTrace(projectId, feature.id, gate), featureId: feature.id };
+  return { result: await startTrace(projectId, feature.id), featureId: feature.id };
 }
 
 // ---------- 读取 ----------

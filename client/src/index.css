@@ -3,7 +3,7 @@
 /*
  * 设计令牌：页面里的颜色、字体、圆角只用这里定义的变量。
  * Tailwind 4 会把它们变成工具类，例如 --color-paper → bg-paper，--font-display → font-display。
- * 方向：白底 + 圆润粗体标题 + 明快的点缀色；登录 / 注册页右侧是一幅彩色图解。
+ * 方向：白底 + 圆润粗体标题 + 明快的点缀色。
  * 动效用 motion（Motion for React）的弹簧实现，见 src/components/。
  */
 @theme {
@@ -95,6 +95,11 @@
   ::selection {
     background: var(--color-accent-soft);
   }
+}
+
+/* 弹窗（新手引导、设置）打开时，后面的页面不跟着滚动 */
+html:has(dialog[open]) {
+  overflow: hidden;
 }
 
 /* 链接：悬停时下划线从左向右展开 */

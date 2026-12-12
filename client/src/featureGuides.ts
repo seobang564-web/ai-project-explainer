@@ -1,10 +1,7 @@
-// 各功能页两边侧栏的说明文字：这个功能是干嘛的、怎么用、重点看什么、答辩时可能怎么问、花不花次数。
+// 各功能页两边侧栏的说明文字：这个功能是干嘛的、怎么用、重点看什么、答辩时可能怎么问。
 // 都是写好的固定内容，不调用 AI。改文案只改这个文件。
 import type { ShapeKind } from './components/Shapes'
 import type { StepKey } from './projectSteps'
-
-// 一个操作花什么：analysis 花 1 次分析 / chat 花 1 次对话 / free 不花
-export type CostKind = 'analysis' | 'chat' | 'free'
 
 export interface FeatureGuide {
   step: StepKey // 属于 8 个环节里的哪一个（决定颜色和图标）
@@ -13,7 +10,6 @@ export interface FeatureGuide {
   how: [string, string, string] // 怎么用，三步
   focus: [string, string, string] // 重点看什么
   ask: { question: string; hint: string } // 答辩时可能这样问 + 回答思路
-  costs: { action: string; kind: CostKind }[] // 这一页的操作花不花次数
   tip: string // 一条小提示
   // 下面两块只在又宽又高的屏幕上显示（侧栏还有空地时）
   terms: { word: string; mean: string }[] // 这一页会碰到的词
@@ -53,10 +49,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '请介绍一下这个项目的整体架构。',
       hint: '按"分几层、每层管什么、一次请求怎么走"的顺序讲。',
     },
-    costs: [
-      { action: '生成全景图', kind: 'analysis' },
-      { action: '以后再打开', kind: 'free' },
-    ],
     tip: '一个项目只生成一次，生成好就存下来了。特别大的数据文件 AI 只看了文件名，页面上会写明有几个。',
     terms: [
       { word: '模块', mean: '一组一起完成一件事的文件' },
@@ -88,11 +80,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '你的项目有哪些主要功能？挑一个讲讲怎么实现的。',
       hint: '先报功能清单，再挑自己追踪过的那一条细讲。',
     },
-    costs: [
-      { action: '列出功能清单', kind: 'analysis' },
-      { action: '每追踪一个功能', kind: 'analysis' },
-      { action: '看追踪过的链路', kind: 'free' },
-    ],
     tip: '自己输入的功能如果代码里没有，AI 会直接说没找到，不会硬编一条链路出来。',
     terms: [
       { word: '功能', mean: '使用者能做的一件事，比如登录' },
@@ -124,10 +111,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '用户点了这个按钮之后，程序里发生了什么？',
       hint: '照着线路图从第一步讲到最后一步，每一步说清"谁把什么交给谁"。',
     },
-    costs: [
-      { action: '生成这条链路', kind: 'analysis' },
-      { action: '以后再打开', kind: 'free' },
-    ],
     tip: '大项目里 AI 只读了和这个功能有关的文件，页面上会写明读了几个。',
     terms: [
       { word: '步骤', mean: '线路图上的一个圆点' },
@@ -159,11 +142,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '这个文件是做什么的？删掉它会怎么样？',
       hint: '看关系图回答：谁用到了它，删掉之后这些文件就跑不起来。',
     },
-    costs: [
-      { action: '生成文件讲解', kind: 'analysis' },
-      { action: '每问一个问题', kind: 'chat' },
-      { action: '看问过的问题', kind: 'free' },
-    ],
     tip: '按住 Shift 再点行号可以选一段，一次最多 200 行。文件之间的联系是按 import 语句算出来的，不是 AI 猜的。',
     terms: [
       { word: '入口文件', mean: '程序从这里开始运行' },
@@ -195,10 +173,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '你的项目里用到了这个技术，它是什么？为什么要用？',
       hint: '先用一句话说它是什么，再指着自己的代码说用在哪。',
     },
-    costs: [
-      { action: '生成概念清单', kind: 'analysis' },
-      { action: '以后再打开', kind: 'free' },
-    ],
     tip: '最多列 16 个知识点，每个项目只生成一次。',
     terms: [
       { word: '知识点', mean: '项目里用到的一个概念或技术' },
@@ -230,10 +204,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '如果把这几行删掉，会发生什么？',
       hint: '先说这几行在做什么，再说少了它后面哪一步会出错。',
     },
-    costs: [
-      { action: '出一组题（5 道）', kind: 'analysis' },
-      { action: '答题', kind: 'free' },
-    ],
     tip: '再出一组时，会避开已经问过的题。',
     terms: [
       { word: '一组题', mean: '5 道四选一' },
@@ -265,11 +235,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '请先用一两分钟介绍一下你的项目。',
       hint: '说清三件事：做什么用、分哪几部分、你自己负责了什么。',
     },
-    costs: [
-      { action: '开一场答辩', kind: 'analysis' },
-      { action: '每回答一问', kind: 'chat' },
-      { action: '回看以前的场次', kind: 'free' },
-    ],
     tip: '最好先看完全景图和功能追踪再来，不然很多问题会答不上。',
     terms: [
       { word: '一场', mean: '一次完整的模拟答辩' },
@@ -301,7 +266,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '为什么这样做？换一种做法行不行？',
       hint: '先给结论，再说一个理由，最后指到代码里的位置。',
     },
-    costs: [{ action: '每回答一问', kind: 'chat' }],
     tip: '中途关掉页面没关系，回来可以接着答。',
     terms: [
       { word: '评价', mean: '答对了、不完整、答错了三种' },
@@ -333,11 +297,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '如果要给这个接口加一个字段，你会改哪里？',
       hint: '说出要改的文件和位置，再说改完会影响到谁。',
     },
-    costs: [
-      { action: '布置一组任务', kind: 'analysis' },
-      { action: '每提交一次', kind: 'chat' },
-      { action: '看提示', kind: 'free' },
-    ],
     tip: '再布置一组时，不会和以前的任务改同一段代码。',
     terms: [
       { word: '一组任务', mean: '3 个，做完可以再布置' },
@@ -369,10 +328,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '这个改动你是怎么想的？为什么改这里？',
       hint: '说出改之前的行为、改之后的行为，以及为什么只需要动这几行。',
     },
-    costs: [
-      { action: '每提交一次', kind: 'chat' },
-      { action: '看提示', kind: 'free' },
-    ],
     tip: '改到一半会自动存在浏览器里，关掉再回来还在，也可以一键恢复原样。AI 只读代码，不运行。',
     terms: [
       { word: '代码框', mean: '可以直接改的那段代码' },
@@ -404,10 +359,6 @@ export const FEATURE_GUIDES: Record<GuideKey, FeatureGuide> = {
       question: '你觉得自己对项目的哪一部分最没把握？',
       hint: '答辩前把盲区模块的错题和要点过一遍。右上角可以导出成答辩准备材料。',
     },
-    costs: [
-      { action: '打开地图', kind: 'free' },
-      { action: '导出答辩材料', kind: 'free' },
-    ],
     tip: '得分是按你自己的记录算的，不是 AI 打分。到 80 分并且至少有 2 条记录才算已掌握。',
     terms: [
       { word: '模块', mean: '全景图里的一块，地图上的一个标记' },

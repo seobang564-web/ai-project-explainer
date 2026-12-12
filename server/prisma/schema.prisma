@@ -7,25 +7,23 @@ datasource db {
   provider = "sqlite"
 }
 
-model User {
-  id           String    @id @default(cuid())
-  email        String    @unique
-  passwordHash String
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  projects     Project[]
-  usageEvents  UsageEvent[]
+// 这是在自己电脑上运行的工具：没有用户、没有登录，所有数据都存在本机的这个 SQLite 文件里。
+
+// 本机的设置，一行一项。目前只有一项：使用者在"设置"里填的 Claude API key（key = "anthropicApiKey"）。
+// 这张表只有后端读，值不会原样返回给前端。
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
 }
 
 // 一个导入的项目。解析结果（技术栈、依赖、统计）直接存在这里，后续功能复用，不重复解析。
 model Project {
   id           String        @id @default(cuid())
-  userId       String
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   name         String
   source       String // "zip" 或 "github"
   sourceUrl    String? // GitHub 链接；zip 上传时为空
-  contentHash  String // 所有保留文件的路径 + 内容的 SHA-256，用来识别"同一份代码"
+  contentHash  String        @unique // 所有保留文件的路径 + 内容的 SHA-256。重复导入同一份代码时，直接返回已有项目
   techStack    String // JSON：{ languages: [...], technologies: [...] }
   dependencies String // JSON：[{ name, version, kind, ecosystem, manifest, line }]
   skipped      String // JSON：各种原因跳过的文件数
@@ -46,9 +44,6 @@ model Project {
   defenses     DefenseSession[]
   taskRounds   TaskRound[]
   masteryMap   MasteryMap?
-
-  // 同一个用户重复导入同一份代码时，直接返回已有项目
-  @@unique([userId, contentHash])
 }
 
 // 项目里保留下来的一个文本文件
@@ -356,19 +351,4 @@ model MasteryMap {
   outputTokens Int      @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
-}
-
-// 一次用量记录。每个用户每天的"分析次数"和"对话次数"就是数这张表。
-model UsageEvent {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  kind      String // "analysis" 分析 / "chat" 对话
-  action    String // 具体是哪个功能，例如 overview、quiz、defense-answer
-  projectId String? // 在哪个项目里用的（只做记录，不建外键，项目删了记录还在）
-  day       String // 服务器本地日期，例如 "2026-12-09"。按天数次数就靠它
-  status    String   @default("pending") // "pending" 正在做 / "done" 做完了。做失败的会直接删掉（不算次数）
-  createdAt DateTime @default(now())
-
-  @@index([userId, kind, day])
 }

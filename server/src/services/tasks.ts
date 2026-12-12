@@ -12,7 +12,6 @@ import { splitLines } from "./chunker";
 import { TraceRefChecker, tryFullMaterial } from "./features";
 import { attr, DATA_NOTICE, isUniqueViolation, loadProject, renderFacts, renderFile, TEACHER_ROLE, type LoadedFile } from "./overview";
 import { pickPieces } from "./quiz";
-import { limitMessage, type UsageGate } from "./usage";
 
 // ---------- 限制 ----------
 
@@ -286,13 +285,11 @@ async function generateRound(roundId: string): Promise<void> {
   ]);
 }
 
-function runInBackground(roundId: string, gate: UsageGate): void {
+function runInBackground(roundId: string): void {
   void (async () => {
     try {
       await generateRound(roundId);
-      await gate.commit();
     } catch (err) {
-      await gate.refund(); // 没做成，不算次数
       console.error("[tasks] failed", roundId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
       await prisma.taskRound
         .update({ where: { id: roundId }, data: { status: "failed", stage: "", error: describeAiError(err) } })
@@ -301,15 +298,13 @@ function runInBackground(roundId: string, gate: UsageGate): void {
   })();
 }
 
-export type StartTasksResult = "started" | "running" | "limit";
+export type StartTasksResult = "started" | "running";
 
-// 布置新的一组任务。正在布置时什么都不做；上一组失败了就重试那一组；今天的分析次数用完了返回 limit。
-// 调用前要先确认项目属于当前用户。
-export async function startTaskRound(projectId: string, gate: UsageGate): Promise<StartTasksResult> {
+// 布置新的一组任务。正在布置时什么都不做；上一组失败了就重试那一组。
+// 调用前要先确认项目存在。
+export async function startTaskRound(projectId: string): Promise<StartTasksResult> {
   const rounds = await prisma.taskRound.findMany({ where: { projectId }, select: { id: true, index: true, status: true } });
   if (rounds.some((r) => r.status === "running")) return "running";
-  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
-  if (!(await gate.reserve())) return "limit";
 
   const failed = rounds.find((r) => r.status === "failed");
   if (failed) {
@@ -318,10 +313,9 @@ export async function startTaskRound(projectId: string, gate: UsageGate): Promis
       data: { status: "running", stage: "reading", error: null },
     });
     if (claimed.count === 0) {
-      await gate.refund();
       return "running";
     }
-    runInBackground(failed.id, gate);
+    runInBackground(failed.id);
     return "started";
   }
 
@@ -330,11 +324,10 @@ export async function startTaskRound(projectId: string, gate: UsageGate): Promis
   try {
     created = await prisma.taskRound.create({ data: { projectId, index, status: "running", stage: "reading" }, select: { id: true } });
   } catch (err) {
-    await gate.refund();
     if (isUniqueViolation(err)) return "running"; // 两个请求同时到达，另一个已经开始了
     throw err;
   }
-  runInBackground(created.id, gate);
+  runInBackground(created.id);
   return "started";
 }
 
@@ -503,10 +496,9 @@ interface SubmitInput {
   projectId: string;
   taskId: string;
   code: string;
-  gate: UsageGate; // 每次提交占一次今天的对话次数
 }
 
-// 提交改好的代码。等 AI 检查完再返回，一般十几秒。调用前要先确认项目属于当前用户。
+// 提交改好的代码。等 AI 检查完再返回，一般十几秒。调用前要先确认项目存在。
 export async function submitTask(input: SubmitInput): Promise<void> {
   const task = await prisma.changeTask.findFirst({
     where: { id: input.taskId, projectId: input.projectId },
@@ -530,15 +522,7 @@ export async function submitTask(input: SubmitInput): Promise<void> {
   if (checking.has(task.id)) throw new TaskError(409, "上一次提交还在检查中，请稍等");
   checking.add(task.id);
   try {
-    // 到这里才是真的要让 AI 检查了：先占一次今天的对话次数
-    if (!(await input.gate.reserve())) throw new TaskError(429, limitMessage("chat"));
-    try {
-      await check(task, file, allLines, edited, rows);
-      await input.gate.commit();
-    } catch (err) {
-      await input.gate.refund(); // 没检查成，不算次数
-      throw err;
-    }
+    await check(task, file, allLines, edited, rows);
   } finally {
     checking.delete(task.id);
   }

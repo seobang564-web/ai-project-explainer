@@ -24,7 +24,6 @@ import {
   type LoadedFile,
   type OverviewContent,
 } from "./overview";
-import { limitMessage, type UsageGate } from "./usage";
 
 // ---------- 限制 ----------
 
@@ -253,13 +252,11 @@ async function prepare(sessionId: string): Promise<void> {
   ]);
 }
 
-function prepareInBackground(sessionId: string, gate: UsageGate): void {
+function prepareInBackground(sessionId: string): void {
   void (async () => {
     try {
       await prepare(sessionId);
-      await gate.commit();
     } catch (err) {
-      await gate.refund(); // 没做成，不算次数
       console.error("[defense] prepare failed", sessionId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
       await prisma.defenseSession
         .update({ where: { id: sessionId }, data: { status: "failed", stage: "", error: describeAiError(err) } })
@@ -268,23 +265,23 @@ function prepareInBackground(sessionId: string, gate: UsageGate): void {
   })();
 }
 
-export type StartDefenseResult = { result: "started" | "exists"; sessionId: string } | { result: "limit"; sessionId: null };
+export type StartDefenseResult = { result: "started" | "exists"; sessionId: string };
 
 // 同一个项目同时点两次"开始"时，只建一场
 const starting = new Map<string, Promise<StartDefenseResult>>();
 
-// 开始一场答辩模拟。有还没结束的那一场就直接回到那一场；上次准备失败的就重试那一场；今天的分析次数用完了返回 limit。
-// 调用前要先确认项目属于当前用户。
-export function startDefense(projectId: string, gate: UsageGate): Promise<StartDefenseResult> {
+// 开始一场答辩模拟。有还没结束的那一场就直接回到那一场；上次准备失败的就重试那一场。
+// 调用前要先确认项目存在。
+export function startDefense(projectId: string): Promise<StartDefenseResult> {
   let pending = starting.get(projectId);
   if (!pending) {
-    pending = startDefenseOnce(projectId, gate).finally(() => starting.delete(projectId));
+    pending = startDefenseOnce(projectId).finally(() => starting.delete(projectId));
     starting.set(projectId, pending);
   }
   return pending;
 }
 
-async function startDefenseOnce(projectId: string, gate: UsageGate): Promise<StartDefenseResult> {
+async function startDefenseOnce(projectId: string): Promise<StartDefenseResult> {
   const sessions = await prisma.defenseSession.findMany({
     where: { projectId },
     orderBy: { createdAt: "desc" },
@@ -293,17 +290,13 @@ async function startDefenseOnce(projectId: string, gate: UsageGate): Promise<Sta
   const open = sessions.find((s) => s.status === "preparing" || s.status === "active");
   if (open) return { result: "exists", sessionId: open.id };
 
-  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
-  if (!(await gate.reserve())) return { result: "limit", sessionId: null };
-
   const failed = sessions.find((s) => s.status === "failed");
   if (failed) {
     const claimed = await prisma.defenseSession.updateMany({
       where: { id: failed.id, status: "failed" },
       data: { status: "preparing", stage: "reading", error: null },
     });
-    if (claimed.count > 0) prepareInBackground(failed.id, gate);
-    else await gate.refund();
+    if (claimed.count > 0) prepareInBackground(failed.id);
     return { result: claimed.count > 0 ? "started" : "exists", sessionId: failed.id };
   }
 
@@ -311,7 +304,7 @@ async function startDefenseOnce(projectId: string, gate: UsageGate): Promise<Sta
     data: { projectId, status: "preparing", stage: "reading", plan: "[]" },
     select: { id: true },
   });
-  prepareInBackground(created.id, gate);
+  prepareInBackground(created.id);
   return { result: "started", sessionId: created.id };
 }
 
@@ -348,11 +341,10 @@ interface AnswerInput {
   sessionId: string;
   answer: string;
   giveUp: boolean;
-  gate: UsageGate; // 每次回答占一次今天的对话次数
 }
 
 // 回答当前这一问（或者表示答不上来）。等 AI 评价完再返回，一般十几秒。
-// 调用前要先确认项目属于当前用户。
+// 调用前要先确认项目存在。
 export async function answerDefense(input: AnswerInput): Promise<void> {
   const answer = input.answer.replace(/\s+/g, " ").trim();
   if (!input.giveUp && answer === "") throw new DefenseError(400, "先写下你的回答；实在答不上来可以点“我答不上来”");
@@ -361,13 +353,7 @@ export async function answerDefense(input: AnswerInput): Promise<void> {
   if (answering.has(input.sessionId)) throw new DefenseError(409, "上一个回答还在评价中，请稍等");
   const pending = review({ ...input, answer }).finally(() => answering.delete(input.sessionId));
   answering.set(input.sessionId, pending);
-  try {
-    await pending;
-    await input.gate.commit();
-  } catch (err) {
-    await input.gate.refund(); // 没评价成，不算次数
-    throw err;
-  }
+  await pending;
 }
 
 async function review(input: AnswerInput): Promise<void> {
@@ -382,8 +368,6 @@ async function review(input: AnswerInput): Promise<void> {
   if (session.status !== "active") throw new DefenseError(409, session.status === "finished" ? "这场答辩已经结束了" : "这场答辩还没准备好");
   const current = session.turns.find((t) => t.answer === null);
   if (!current) throw new DefenseError(409, "这场答辩已经结束了");
-  // 到这里才是真的要让 AI 评价了：先占一次今天的对话次数
-  if (!(await input.gate.reserve())) throw new DefenseError(429, limitMessage("chat"));
 
   const plan = JSON.parse(session.plan) as PlanTopic[];
   const remaining = plan.length - session.planCursor;

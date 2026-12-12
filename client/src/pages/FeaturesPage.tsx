@@ -14,9 +14,7 @@ import {
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { FeatureFrame } from '../components/FeatureFrame'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
-import { UsageNote } from '../components/UsageBits'
 import { POP_COLORS } from '../format'
-import { useUsageLeft } from '../usage'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
 const POLL_MS = 2000
@@ -34,7 +32,6 @@ export function FeaturesPage() {
   // 从项目详情页点"找出功能"进来时，自动开始
   const autoStart = (location.state as { autoStart?: boolean } | null)?.autoStart === true
   const [state, setState] = useState<State>({ status: 'loading' })
-  const full = useUsageLeft('analysis') === 0
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
 
@@ -135,7 +132,7 @@ export function FeaturesPage() {
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-2xl text-ink">这个项目能做的事</h2>
                 <p className="text-sm text-muted">
-                  已追踪 {state.data.features.filter((f) => f.status !== 'idle').length} 个 · <UsageNote kind="analysis" />
+                  已追踪 {state.data.features.filter((f) => f.status !== 'idle').length} 个
                 </p>
               </div>
               <ul className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -147,11 +144,7 @@ export function FeaturesPage() {
           )}
 
           {/* 清单还没列、但想直接输入功能名也可以 */}
-          <CustomFeature
-            projectId={id}
-            full={full}
-            hasList={state.data.features.length > 0}
-          />
+          <CustomFeature projectId={id} hasList={state.data.features.length > 0} />
           {state.data.list === null && state.data.features.length > 0 && (
             <p className="mt-6 text-sm text-muted">
               还没让 AI 列过功能清单。
@@ -262,7 +255,7 @@ function FeatureCard({ projectId, feature, index }: { projectId: string; feature
 }
 
 // 自己输入一个功能名。提交后后端会新建这个功能并开始追踪，这里直接跳到它的链路页面看进度
-function CustomFeature({ projectId, full, hasList }: { projectId: string; full: boolean; hasList: boolean }) {
+function CustomFeature({ projectId, hasList }: { projectId: string; hasList: boolean }) {
   const navigate = useNavigate()
   const [name, setName] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -305,15 +298,14 @@ function CustomFeature({ projectId, full, hasList }: { projectId: string; full: 
             maxLength={FEATURE_NAME_MAX}
             placeholder="例如：修改密码"
             autoComplete="off"
-            disabled={full || submitting}
+            disabled={submitting}
             className="mt-1.5 w-full rounded-field border border-line-strong bg-paper px-4 py-3 text-ink placeholder:text-muted disabled:opacity-60"
           />
         </div>
-        <PrimaryButton type="submit" disabled={full || submitting}>
+        <PrimaryButton type="submit" disabled={submitting}>
           {submitting ? '正在开始…' : '追踪这个功能'}
         </PrimaryButton>
       </form>
-      {full && <p className="mt-3 text-sm text-muted">今天的分析次数用完了，明天 0 点恢复。上面已经追踪过的功能仍然可以看。</p>}
       {error && (
         <p role="alert" className="mt-3 text-sm font-medium text-danger">
           {error}

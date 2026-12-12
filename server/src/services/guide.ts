@@ -8,9 +8,8 @@
 // 一个项目只生成一次，结果存库。
 import { AiError, describeAiError, type AiUsage } from "../lib/anthropic";
 import { prisma } from "../lib/prisma";
-import { isUniqueViolation, loadProject, summarizeFiles, type FileSummary } from "./overview";
+import { isUniqueViolation, loadProject, summarizeFiles, type FileSummary, type StartResult } from "./overview";
 import { findImportRelations, hasImportRules, matchSummaryDependencies, type FileRelation } from "./relations";
-import type { StartResult, UsageGate } from "./usage";
 
 // 进度阶段。summarizing 后面是"已完成批数/总批数"
 type GuideStage = "reading" | `summarizing:${number}/${number}` | "relating";
@@ -48,17 +47,14 @@ async function generate(projectId: string): Promise<void> {
   });
 }
 
-// 开始生成。已经生成过、或者正在生成，就什么都不做。调用前要先确认项目属于当前用户。
-export async function startGuide(projectId: string, gate: UsageGate): Promise<StartResult> {
+// 开始生成。已经生成过、或者正在生成，就什么都不做。调用前要先确认项目存在。
+export async function startGuide(projectId: string): Promise<StartResult> {
   const existing = await prisma.fileGuide.findUnique({ where: { projectId }, select: { status: true } });
   if (existing && existing.status !== "failed") return "exists";
-  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
-  if (!(await gate.reserve())) return "limit";
   if (!existing) {
     try {
       await prisma.fileGuide.create({ data: { projectId, status: "running", stage: "reading" } });
     } catch (err) {
-      await gate.refund();
       if (isUniqueViolation(err)) return "exists"; // 两个请求同时到达，另一个已经开始了
       throw err;
     }
@@ -68,16 +64,13 @@ export async function startGuide(projectId: string, gate: UsageGate): Promise<St
       data: { status: "running", stage: "reading", error: null },
     });
     if (claimed.count === 0) {
-      await gate.refund();
       return "exists";
     }
   }
   void (async () => {
     try {
       await generate(projectId);
-      await gate.commit();
     } catch (err) {
-      await gate.refund(); // 没做成，不算次数
       console.error("[guide] failed", projectId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
       await prisma.fileGuide
         .update({ where: { projectId }, data: { status: "failed", stage: "", error: describeAiError(err) } })

@@ -8,8 +8,7 @@ import { z } from "zod";
 import { AiError, askJson, describeAiError, MODELS, type AiUsage } from "../lib/anthropic";
 import { prisma } from "../lib/prisma";
 import { summaryMaterial, TraceRefChecker, tryFullMaterial } from "./features";
-import { DATA_NOTICE, isUniqueViolation, loadProject, summarizeFiles, TEACHER_ROLE } from "./overview";
-import type { StartResult, UsageGate } from "./usage";
+import { DATA_NOTICE, isUniqueViolation, loadProject, summarizeFiles, TEACHER_ROLE, type StartResult } from "./overview";
 
 const MAX_CONCEPTS = 16;
 const MAX_REFS_PER_CONCEPT = 3;
@@ -207,17 +206,14 @@ async function generate(projectId: string): Promise<void> {
   });
 }
 
-// 开始生成。已经生成过、或者正在生成，就什么都不做。调用前要先确认项目属于当前用户。
-export async function startConcepts(projectId: string, gate: UsageGate): Promise<StartResult> {
+// 开始生成。已经生成过、或者正在生成，就什么都不做。调用前要先确认项目存在。
+export async function startConcepts(projectId: string): Promise<StartResult> {
   const existing = await prisma.conceptList.findUnique({ where: { projectId }, select: { status: true } });
   if (existing && existing.status !== "failed") return "exists";
-  // 到这里才是真的要让 AI 干活了：先占一次今天的分析次数
-  if (!(await gate.reserve())) return "limit";
   if (!existing) {
     try {
       await prisma.conceptList.create({ data: { projectId, status: "running", stage: "reading" } });
     } catch (err) {
-      await gate.refund();
       if (isUniqueViolation(err)) return "exists"; // 两个请求同时到达，另一个已经开始了
       throw err;
     }
@@ -227,16 +223,13 @@ export async function startConcepts(projectId: string, gate: UsageGate): Promise
       data: { status: "running", stage: "reading", error: null },
     });
     if (claimed.count === 0) {
-      await gate.refund();
       return "exists";
     }
   }
   void (async () => {
     try {
       await generate(projectId);
-      await gate.commit();
     } catch (err) {
-      await gate.refund(); // 没做成，不算次数
       console.error("[concepts] failed", projectId, err instanceof Error ? `${err.name}: ${err.message}` : String(err));
       await prisma.conceptList
         .update({ where: { projectId }, data: { status: "failed", stage: "", error: describeAiError(err) } })

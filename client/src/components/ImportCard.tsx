@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { importProjectFromGithub, MAX_ZIP_BYTES, uploadProjectZip, type ImportResponse } from '../api'
+import { importProjectFromGithub, uploadProjectZip, type ImportResponse } from '../api'
 import { SHAPES as ICONS } from './Shapes'
 
 const spring = { type: 'spring', stiffness: 420, damping: 20 } as const
@@ -57,7 +57,6 @@ export function ImportCard({ onImported }: Props) {
   function handleFile(file: File | undefined) {
     if (!file) return
     if (!file.name.toLowerCase().endsWith('.zip')) return fail('请选择 zip 格式的压缩包')
-    if (file.size > MAX_ZIP_BYTES) return fail('压缩包超过 100MB，太大了')
     void run('zip', () => uploadProjectZip(file))
   }
 
@@ -74,7 +73,7 @@ export function ImportCard({ onImported }: Props) {
   }
 
   return (
-    <section aria-label="导入项目" className="relative overflow-hidden rounded-card bg-surface p-5 sm:p-7">
+    <section id="import" aria-label="导入项目" className="relative scroll-mt-6 overflow-hidden rounded-card bg-surface p-5 sm:p-7">
       <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-stretch">
         {/* 上传 zip */}
         <motion.button
@@ -104,7 +103,7 @@ export function ImportCard({ onImported }: Props) {
             {ICONS.folder}
           </motion.span>
           <span className="font-display text-lg font-bold text-ink">上传 zip 压缩包</span>
-          <span className="text-sm text-muted">拖到这里，或点击选择文件（最大 100MB）</span>
+          <span className="text-sm text-muted">拖到这里，或点击选择文件</span>
         </motion.button>
         <input
           ref={fileInput}

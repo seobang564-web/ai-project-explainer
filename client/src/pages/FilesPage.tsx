@@ -25,8 +25,6 @@ import { SHAPES as ICONS, type ShapeKind } from '../components/Shapes'
 import { fileKind, POP_CYCLE } from '../fileKinds'
 import { formatNumber } from '../format'
 import { rangeText, splitLead, splitSentences } from '../text'
-import { UsageNote } from '../components/UsageBits'
-import { useUsageLeft } from '../usage'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
 const bouncy = { type: 'spring', stiffness: 420, damping: 16 } as const
@@ -800,7 +798,6 @@ function Questions({
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [answers, setAnswers] = useState<FileAnswer[]>(file.questions)
-  const full = useUsageLeft('chat') === 0
   const tooMany = selection !== null && selection.end - selection.start + 1 > file.limit.maxLines
   const reduce = useReducedMotion()
 
@@ -887,7 +884,7 @@ function Questions({
               key={q}
               type="button"
               onClick={() => setQuestion(q)}
-              disabled={asking || full}
+              disabled={asking}
               whileHover={reduce ? undefined : { y: -3, rotate: i % 2 === 0 ? -1.5 : 1.5 }}
               whileTap={reduce ? undefined : { scale: 0.94 }}
               transition={bouncy}
@@ -913,19 +910,15 @@ function Questions({
               maxLength={QUESTION_MAX}
               placeholder="不填就问：这几行是什么意思？"
               autoComplete="off"
-              disabled={asking || full}
+              disabled={asking}
               className="mt-1.5 w-full rounded-field border-2 border-ink bg-paper px-4 py-3 text-ink placeholder:text-muted disabled:opacity-60"
             />
           </div>
-          <PrimaryButton type="submit" disabled={asking || full || !selection || tooMany}>
+          <PrimaryButton type="submit" disabled={asking || !selection || tooMany}>
             {asking ? 'AI 正在看…' : '问 AI'}
           </PrimaryButton>
         </div>
 
-        <p className="mt-3 text-xs text-ink/75">
-          <UsageNote kind="chat" className="text-xs" />
-          {full && ' 下面仍然可以看之前的回答。'}
-        </p>
         {tooMany && (
           <p role="alert" className="mt-2 text-sm font-medium text-danger">
             一次最多选 {file.limit.maxLines} 行，可以分几次问。

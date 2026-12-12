@@ -10,7 +10,6 @@ import { prisma } from "../lib/prisma";
 import type { Analysis, Dependency } from "./analyzer";
 import { estimateTokens, splitLines } from "./chunker";
 import { parseRelations } from "./guide";
-import { limitMessage, type UsageGate } from "./usage";
 import { attr, DATA_NOTICE, normalizePath, renderFacts, renderFile, TEACHER_ROLE, type FileSummary, type LoadedFile } from "./overview";
 
 // ---------- 限制 ----------
@@ -108,7 +107,6 @@ interface AskInput {
   startLine: number;
   endLine: number;
   question: string;
-  gate: UsageGate; // 新问题占一次今天的对话次数；问过的问题直接读存下来的回答，不占
 }
 
 type QuestionRow = Awaited<ReturnType<typeof prisma.fileQuestion.create>>;
@@ -116,7 +114,7 @@ type QuestionRow = Awaited<ReturnType<typeof prisma.fileQuestion.create>>;
 // 同一个问题同时发来两次时，只问 AI 一次
 const inFlight = new Map<string, Promise<QuestionRow>>();
 
-// 对选中的几行提问。调用前要先确认项目属于当前用户。
+// 对选中的几行提问。调用前要先确认项目存在。
 export async function askQuestion(input: AskInput): Promise<{ question: ReturnType<typeof present>; cached: boolean }> {
   const file = await prisma.projectFile.findFirst({ where: { id: input.fileId, projectId: input.projectId } });
   if (!file) throw new QuestionError(404, "找不到这个文件");
@@ -139,20 +137,7 @@ export async function askQuestion(input: AskInput): Promise<{ question: ReturnTy
   const key = JSON.stringify(same);
   let pending = inFlight.get(key);
   if (!pending) {
-    const gate = input.gate;
-    if (!(await gate.reserve())) throw new QuestionError(429, limitMessage("chat"));
-    pending = answer(file, startLine, endLine, question)
-      .then(
-        async (row) => {
-          await gate.commit();
-          return row;
-        },
-        async (err: unknown) => {
-          await gate.refund(); // 没答成，不算次数
-          throw err;
-        },
-      )
-      .finally(() => inFlight.delete(key));
+    pending = answer(file, startLine, endLine, question).finally(() => inFlight.delete(key));
     inFlight.set(key, pending);
   }
   const row = await pending;

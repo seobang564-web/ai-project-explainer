@@ -25,7 +25,6 @@ import { SHAPES as ICONS } from '../components/Shapes'
 import { IntroCard, RefLink, SectionHeading, ThinkingDots, type IntroPoint } from '../components/VerifyBits'
 import type { GuideKey } from '../featureGuides'
 import { formatDate } from '../format'
-import { useUsageLeft } from '../usage'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
 const bouncy = { type: 'spring', stiffness: 420, damping: 16 } as const
@@ -188,8 +187,6 @@ function Lobby({
 }) {
   const reduce = useReducedMotion()
   const open = sessions.find((s) => s.status === 'active' || s.status === 'preparing' || s.status === 'failed')
-  // 没有进行中的那一场时，开新的一场要用 1 次分析
-  const full = useUsageLeft('analysis') === 0 && !open
   return (
     <>
       <header className="relative mt-6 pb-2">
@@ -216,14 +213,8 @@ function Lobby({
         button={open ? '继续这一场' : '开始答辩'}
         onStart={onStart}
         starting={starting}
-        disabled={full}
         error={error}
-      >
-        <p className="mt-3 text-sm text-ink">
-          {open ? '继续答题时，每回答一问用 1 次对话。' : '开一场用 1 次分析，之后每回答一问用 1 次对话。'}
-          {full && ' 今天的分析次数用完了，明天 0 点恢复；下面的记录仍然可以回看。'}
-        </p>
-      </IntroCard>
+      />
 
       {sessions.length > 0 && (
         <section className="mt-12">

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { motion, useReducedMotion } from 'motion/react'
 import { listProjects, type ImportResponse, type ProjectSummary } from '../api'
+import { openDialog, useApiKeyStatus } from '../appState'
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { AppHeader } from '../components/AppHeader'
 import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
@@ -30,11 +31,12 @@ const CARD_TINTS = ['bg-pop-yellow/20', 'bg-pop-blue/14', 'bg-pop-coral/14', 'bg
 
 type ListState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; projects: ProjectSummary[] }
 
-// 登录后的首页：导入项目 + 我的项目列表
+// 首页：导入项目 + 已导入的项目列表
 export function HomePage() {
   const reduce = useReducedMotion()
   const navigate = useNavigate()
   const [list, setList] = useState<ListState>({ status: 'loading' })
+  const apiKey = useApiKeyStatus()
 
   useEffect(() => {
     let cancelled = false
@@ -68,7 +70,7 @@ export function HomePage() {
           <div className="relative max-w-xl">
             <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-ink">
               <span className="size-2 rounded-full bg-pop-yellow" />
-              我的项目
+              在你自己的电脑上运行
             </span>
             <AnimatedTitle
               segments={['导入', '你的项目']}
@@ -88,6 +90,35 @@ export function HomePage() {
         >
           <ImportCard onImported={handleImported} />
         </motion.div>
+
+        {/* 还没填 API key 时的提醒：导入不需要 key，生成讲解才需要 */}
+        {apiKey && !apiKey.configured && (
+          <motion.div
+            role="status"
+            className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-card bg-pop-yellow/25 px-5 py-4"
+            initial={reduce ? false : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 300, damping: 22, delay: reduce ? 0 : 0.35 }}
+          >
+            <span aria-hidden="true" className="block size-9 shrink-0 [&>svg]:size-full">
+              {ICONS.braces}
+            </span>
+            <p className="min-w-0 flex-1 text-ink">
+              <span className="font-display font-bold">还差一步：填上你的 Claude API key。</span>{' '}
+              <span className="text-ink/75">现在就可以导入项目，但生成讲解之前需要它。</span>
+            </p>
+            <motion.button
+              type="button"
+              onClick={() => openDialog('settings')}
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.94 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 20 }}
+              className="shrink-0 rounded-full bg-ink px-5 py-2 font-semibold text-paper"
+            >
+              去填
+            </motion.button>
+          </motion.div>
+        )}
 
         {list.status === 'loading' && (
           <p role="status" className="mt-12 text-sm text-muted">

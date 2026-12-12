@@ -43,7 +43,7 @@ export function MasteryPage() {
       getMastery(id)
         .then(({ mastery }) => {
           setState({ status: 'ready', mastery })
-          // 第一次打开：全景图已经有了、但还没整理过文件归属，就自动开始整理（每个项目只做一次，不占次数）
+          // 第一次打开：全景图已经有了、但还没整理过文件归属，就自动开始整理（每个项目只做一次）
           if (first && mastery.overviewStatus === 'done' && mastery.map === null) void start()
         })
         .catch((err: unknown) => {
@@ -177,7 +177,7 @@ function Preparing({
     <>
       <ProgressSteps
         heading="正在准备地图…"
-        hint="只有第一次打开需要等十几秒，之后直接就能看。这一步不占今天的次数。"
+        hint="只有第一次打开需要等十几秒，之后直接就能看。"
         steps={PREPARE_STEPS}
         active={Math.max(0, PREPARE_STEPS.findIndex((s) => s.key === mastery.map?.stage))}
       />
