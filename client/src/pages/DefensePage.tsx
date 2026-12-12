@@ -17,12 +17,13 @@ import {
   type VerdictCounts,
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
-import { AppHeader } from '../components/AppHeader'
+import { FeatureFrame } from '../components/FeatureFrame'
 import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
 import { RichText } from '../components/RichText'
 import { SHAPES as ICONS } from '../components/Shapes'
 import { IntroCard, RefLink, SectionHeading, ThinkingDots, type IntroPoint } from '../components/VerifyBits'
+import type { GuideKey } from '../featureGuides'
 import { formatDate } from '../format'
 import { useUsageLeft } from '../usage'
 
@@ -45,17 +46,25 @@ const VERDICTS: Record<Verdict, { label: string; badge: string; tint: string }> 
   skipped: { label: '答不上来', badge: 'bg-surface-strong text-ink', tint: 'bg-surface' },
 }
 
-function PageShell({ projectId, back, children }: { projectId: string; back?: { to: string; text: string }; children: React.ReactNode }) {
+function PageShell({
+  projectId,
+  guide,
+  back,
+  children,
+}: {
+  projectId: string
+  // 两边侧栏放哪一份说明：答辩大厅，还是进行中的一场
+  guide: GuideKey
+  back?: { to: string; text: string }
+  children: React.ReactNode
+}) {
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
-      <main className="mx-auto max-w-4xl px-6 pb-24 sm:px-10">
-        <Link to={back?.to ?? `/projects/${projectId}`} className="link-underline mt-8 inline-block text-sm">
-          ← {back?.text ?? '返回项目'}
-        </Link>
-        {children}
-      </main>
-    </div>
+    <FeatureFrame guide={guide} width="narrow">
+      <Link to={back?.to ?? `/projects/${projectId}`} className="link-underline mt-8 inline-block text-sm">
+        ← {back?.text ?? '返回项目'}
+      </Link>
+      {children}
+    </FeatureFrame>
   )
 }
 
@@ -130,7 +139,7 @@ export function DefensePage() {
   }
 
   return (
-    <PageShell projectId={id}>
+    <PageShell projectId={id} guide="defense">
       {state.status === 'loading' && (
         <p role="status" className="mt-10 text-sm text-muted">
           正在加载…
@@ -319,7 +328,7 @@ export function DefenseSessionPage() {
   }
 
   return (
-    <PageShell projectId={id} back={{ to: `/projects/${id}/defense`, text: '返回答辩模拟' }}>
+    <PageShell projectId={id} guide="defenseSession" back={{ to: `/projects/${id}/defense`, text: '返回答辩模拟' }}>
       {state.status === 'loading' && (
         <p role="status" className="mt-10 text-sm text-muted">
           正在加载…

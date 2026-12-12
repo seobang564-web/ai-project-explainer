@@ -11,12 +11,16 @@ export type ShapeKind =
   | 'magnifier'
   | 'sparkle'
   | 'dot'
+  | 'ring'
+  | 'squiggle'
 
 const C = {
   blue: 'var(--color-pop-blue)',
   yellow: 'var(--color-pop-yellow)',
   coral: 'var(--color-pop-coral)',
   green: 'var(--color-pop-green)',
+  purple: 'var(--color-pop-purple)',
+  pink: 'var(--color-pop-pink)',
   ink: 'var(--color-ink)',
 }
 
@@ -74,6 +78,16 @@ export const SHAPES: Record<ShapeKind, ReactElement> = {
   dot: (
     <svg viewBox="0 0 48 48">
       <circle cx="24" cy="24" r="22" fill={C.blue} />
+    </svg>
+  ),
+  ring: (
+    <svg viewBox="0 0 48 48">
+      <circle cx="24" cy="24" r="16" fill="none" stroke={C.purple} strokeWidth="11" />
+    </svg>
+  ),
+  squiggle: (
+    <svg viewBox="0 0 48 48">
+      <path d="M5 30c5-14 9-14 13 0s8 14 12 0 8-14 13 0" fill="none" stroke={C.pink} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   ),
 }

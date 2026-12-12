@@ -12,7 +12,10 @@ import {
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { AppHeader } from '../components/AppHeader'
+import { InfoRail, JourneyRail } from '../components/ProjectRails'
+import { EdgeShapes } from '../components/RailShell'
 import { formatCompact, formatDate, formatNumber, POP_COLORS } from '../format'
+import { useMediaQuery } from '../useMediaQuery'
 
 const spring = { type: 'spring', stiffness: 300, damping: 22 } as const
 const NEUTRAL = 'var(--color-line-strong)'
@@ -25,6 +28,9 @@ export function ProjectPage() {
   const location = useLocation()
   const cached = (location.state as { cached?: boolean } | null)?.cached === true
   const [state, setState] = useState<State>({ status: 'loading' })
+  // 侧栏只在够宽的屏幕上才渲染，窄屏不用白白去查掌握度
+  const showRight = useMediaQuery('(min-width: 80rem)')
+  const showLeft = useMediaQuery('(min-width: 96rem)')
 
   useEffect(() => {
     let cancelled = false
@@ -42,30 +48,47 @@ export function ProjectPage() {
     }
   }, [id])
 
+  const project = state.status === 'ready' ? state.project : null
+
   return (
     <div className="min-h-dvh">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-6 pb-24 sm:px-10">
-        <Link to="/" className="link-underline mt-8 inline-block text-sm">
-          ← 我的项目
-        </Link>
+      <EdgeShapes />
+      <AppHeader widthClass={PAGE_WIDTH} />
+      <div className={`mx-auto px-6 sm:px-10 ${PAGE_WIDTH} ${PAGE_GRID}`}>
+        {/* 左栏：学习路线（屏幕宽 1536 以上才有） */}
+        <aside className="hidden 2xl:block">{project && showLeft && <JourneyRail project={project} />}</aside>
 
-        {state.status === 'loading' && (
-          <p role="status" className="mt-10 text-sm text-muted">
-            正在加载项目…
-          </p>
-        )}
-        {state.status === 'error' && (
-          <div className="mt-10">
-            <h1 className="text-4xl text-ink">{state.message}</h1>
-            <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
-          </div>
-        )}
-        {state.status === 'ready' && <ProjectView project={state.project} cached={cached} />}
-      </main>
+        <main className="min-w-0 pb-24">
+          <Link to="/" className="link-underline mt-8 inline-block text-sm">
+            ← 我的项目
+          </Link>
+
+          {state.status === 'loading' && (
+            <p role="status" className="mt-10 text-sm text-muted">
+              正在加载项目…
+            </p>
+          )}
+          {state.status === 'error' && (
+            <div className="mt-10">
+              <h1 className="text-4xl text-ink">{state.message}</h1>
+              <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+            </div>
+          )}
+          {project && <ProjectView project={project} cached={cached} />}
+        </main>
+
+        {/* 右栏：掌握度、今天的用量、下一步（屏幕宽 1280 以上才有） */}
+        <aside className="hidden xl:block">{project && showRight && <InfoRail project={project} />}</aside>
+      </div>
     </div>
   )
 }
+
+// 页面的宽度：窄屏只有中间一栏（和以前一样）；1280 以上加右栏，1536 以上再加左栏，更宽的屏幕两栏再加宽。
+// 顶栏用同一组宽度，这样站名和退出按钮跟下面的内容左右对齐。
+const PAGE_WIDTH = 'max-w-5xl xl:max-w-[88.5rem] 2xl:max-w-[104rem] 3xl:max-w-[111rem] 4xl:max-w-[118rem]'
+const PAGE_GRID =
+  'xl:grid xl:grid-cols-[minmax(0,1fr)_17rem] xl:gap-x-10 2xl:grid-cols-[13rem_minmax(0,1fr)_17rem] 3xl:grid-cols-[16rem_minmax(0,1fr)_20rem] 3xl:gap-x-12 4xl:grid-cols-[20rem_minmax(0,1fr)_23rem]'
 
 function ProjectView({ project, cached }: { project: ProjectDetail; cached: boolean }) {
   // 每种语言固定一个颜色，语言占比条和目录树里的小圆点共用

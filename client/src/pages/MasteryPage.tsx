@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { ApiError, getMastery, startMastery, type Mastery, type MasteryModule, type MasteryState, type ModuleLayer } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
-import { AppHeader } from '../components/AppHeader'
+import { FeatureFrame } from '../components/FeatureFrame'
 import { FailedCard, ProgressSteps } from '../components/GenerationCards'
 import { RichText } from '../components/RichText'
 import { RefLink, SectionHeading, StatPills } from '../components/VerifyBits'
@@ -73,69 +73,66 @@ export function MasteryPage() {
   const mastery = state.status === 'ready' ? state.mastery : null
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader wide />
-      <main className="mx-auto max-w-7xl px-6 pb-24 sm:px-10">
-        <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
-          ← 返回项目
-        </Link>
+    <FeatureFrame guide="mastery" width="wide">
+      <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
+        ← 返回项目
+      </Link>
 
-        {state.status === 'loading' && (
-          <p role="status" className="mt-10 text-sm text-muted">
-            正在加载…
-          </p>
-        )}
-        {state.status === 'error' && (
-          <div className="mt-10">
-            <h1 className="text-4xl text-ink">{state.message}</h1>
-            <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
-          </div>
-        )}
-        {mastery && (
-          <>
-            <header className="mt-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-              <div className="min-w-0">
-                <span className="inline-flex items-center gap-2 rounded-full bg-pop-blue/30 px-3 py-1 text-xs font-bold text-ink">
-                  <span className="size-2 rounded-full bg-pop-blue" />
-                  掌握度地图
-                </span>
-                <AnimatedTitle
-                  segments={[mastery.projectName]}
-                  className="mt-4 max-w-3xl text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+      {state.status === 'loading' && (
+        <p role="status" className="mt-10 text-sm text-muted">
+          正在加载…
+        </p>
+      )}
+      {state.status === 'error' && (
+        <div className="mt-10">
+          <h1 className="text-4xl text-ink">{state.message}</h1>
+          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+        </div>
+      )}
+      {mastery && (
+        <>
+          <header className="mt-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+            <div className="min-w-0">
+              <span className="inline-flex items-center gap-2 rounded-full bg-pop-blue/30 px-3 py-1 text-xs font-bold text-ink">
+                <span className="size-2 rounded-full bg-pop-blue" />
+                掌握度地图
+              </span>
+              <AnimatedTitle
+                segments={[mastery.projectName]}
+                className="mt-4 max-w-3xl text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+              />
+              {mastery.totals ? (
+                <StatPills
+                  stats={[
+                    { value: `${mastery.totals.mastered} / ${mastery.totals.modules}`, label: '个模块已掌握', tint: 'bg-pop-green/28' },
+                    { value: mastery.totals.partial, label: '个半懂', tint: 'bg-pop-yellow/30' },
+                    { value: mastery.totals.weak, label: '个盲区', tint: 'bg-pop-coral/22' },
+                    { value: mastery.totals.unknown, label: '个还没探索', tint: 'bg-surface' },
+                  ]}
                 />
-                {mastery.totals ? (
-                  <StatPills
-                    stats={[
-                      { value: `${mastery.totals.mastered} / ${mastery.totals.modules}`, label: '个模块已掌握', tint: 'bg-pop-green/28' },
-                      { value: mastery.totals.partial, label: '个半懂', tint: 'bg-pop-yellow/30' },
-                      { value: mastery.totals.weak, label: '个盲区', tint: 'bg-pop-coral/22' },
-                      { value: mastery.totals.unknown, label: '个还没探索', tint: 'bg-surface' },
-                    ]}
-                  />
-                ) : (
-                  <p className="mt-4 max-w-2xl text-muted">哪些模块已经掌握、哪些还是盲区，一张地图看清楚。</p>
-                )}
-              </div>
-              {mastery.modules && (
-                <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.94 }} transition={bouncy} className="shrink-0">
-                  <Link to={`/projects/${id}/mastery/export`} className="inline-block rounded-full bg-ink px-6 py-3 font-semibold text-paper">
-                    导出答辩准备材料
-                  </Link>
-                </motion.div>
+              ) : (
+                <p className="mt-4 max-w-2xl text-muted">哪些模块已经掌握、哪些还是盲区，一张地图看清楚。</p>
               )}
-            </header>
+            </div>
+            {mastery.modules && (
+              <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.94 }} transition={bouncy} className="shrink-0">
+                <Link to={`/projects/${id}/mastery/export`} className="inline-block rounded-full bg-ink px-6 py-3 font-semibold text-paper">
+                  导出答辩准备材料
+                </Link>
+              </motion.div>
+            )}
+          </header>
 
-            {mastery.overviewStatus !== 'done' && <NeedOverview projectId={id} />}
-            {mastery.overviewStatus === 'done' && !mastery.modules && (
-              <Preparing mastery={mastery} onRetry={start} starting={starting} error={startError} />
-            )}
-            {mastery.modules && mastery.totals && (
-              <MapView projectId={id} mastery={mastery} modules={mastery.modules} selected={selected} onSelect={setSelected} />
-            )}
-          </>
-        )}
-      </main>
-    </div>
+          {mastery.overviewStatus !== 'done' && <NeedOverview projectId={id} />}
+          {mastery.overviewStatus === 'done' && !mastery.modules && (
+            <Preparing mastery={mastery} onRetry={start} starting={starting} error={startError} />
+          )}
+          {mastery.modules && mastery.totals && (
+            <MapView projectId={id} mastery={mastery} modules={mastery.modules} selected={selected} onSelect={setSelected} />
+          )}
+        </>
+      )}
+    </FeatureFrame>
   )
 }
 

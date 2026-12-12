@@ -13,7 +13,7 @@ import {
   type OverviewModule,
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
-import { AppHeader } from '../components/AppHeader'
+import { FeatureFrame } from '../components/FeatureFrame'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
 import { MermaidDiagram } from '../components/MermaidDiagram'
 import { formatNumber } from '../format'
@@ -83,49 +83,46 @@ export function OverviewPage() {
   }, [running, id])
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-6 pb-24 sm:px-10">
-        <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
-          ← 返回项目
-        </Link>
+    <FeatureFrame guide="overview">
+      <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
+        ← 返回项目
+      </Link>
 
-        {state.status === 'loading' && (
-          <p role="status" className="mt-10 text-sm text-muted">
-            正在加载…
-          </p>
-        )}
-        {state.status === 'error' && (
-          <div className="mt-10">
-            <h1 className="text-4xl text-ink">{state.message}</h1>
-            <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
-          </div>
-        )}
-        {state.status === 'ready' && (
-          <>
-            <header className="mt-6">
-              <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-ink">
-                <span className="size-2 rounded-full bg-pop-blue" />
-                项目全景图
-              </span>
-              <AnimatedTitle
-                segments={[state.projectName]}
-                className="mt-4 text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
-              />
-            </header>
+      {state.status === 'loading' && (
+        <p role="status" className="mt-10 text-sm text-muted">
+          正在加载…
+        </p>
+      )}
+      {state.status === 'error' && (
+        <div className="mt-10">
+          <h1 className="text-4xl text-ink">{state.message}</h1>
+          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+        </div>
+      )}
+      {state.status === 'ready' && (
+        <>
+          <header className="mt-6">
+            <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-ink">
+              <span className="size-2 rounded-full bg-pop-blue" />
+              项目全景图
+            </span>
+            <AnimatedTitle
+              segments={[state.projectName]}
+              className="mt-4 text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+            />
+          </header>
 
-            {state.overview === null && <StartCard onStart={start} starting={starting} error={startError} />}
-            {state.overview?.status === 'running' && <Generating stage={state.overview.stage} />}
-            {state.overview?.status === 'failed' && (
-              <FailedCard message={state.overview.error} onRetry={start} starting={starting} error={startError} />
-            )}
-            {state.overview?.status === 'done' && state.overview.content && (
-              <OverviewView overview={state.overview} content={state.overview.content} />
-            )}
-          </>
-        )}
-      </main>
-    </div>
+          {state.overview === null && <StartCard onStart={start} starting={starting} error={startError} />}
+          {state.overview?.status === 'running' && <Generating stage={state.overview.stage} />}
+          {state.overview?.status === 'failed' && (
+            <FailedCard message={state.overview.error} onRetry={start} starting={starting} error={startError} />
+          )}
+          {state.overview?.status === 'done' && state.overview.content && (
+            <OverviewView overview={state.overview} content={state.overview.content} />
+          )}
+        </>
+      )}
+    </FeatureFrame>
   )
 }
 

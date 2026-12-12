@@ -11,7 +11,7 @@ import {
   type ConceptList,
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
-import { AppHeader } from '../components/AppHeader'
+import { FeatureFrame } from '../components/FeatureFrame'
 import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
 import { FailedCard, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
 import { RichText } from '../components/RichText'
@@ -101,63 +101,60 @@ export function ConceptsPage() {
 
   const list = state.status === 'ready' ? state.list : null
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-6 pb-24 sm:px-10">
-        <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
-          ← 返回项目
-        </Link>
+    <FeatureFrame guide="concepts">
+      <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
+        ← 返回项目
+      </Link>
 
-        {state.status === 'loading' && (
-          <p role="status" className="mt-10 text-sm text-muted">
-            正在加载…
-          </p>
-        )}
-        {state.status === 'error' && (
-          <div className="mt-10">
-            <h1 className="text-4xl text-ink">{state.message}</h1>
-            <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
-          </div>
-        )}
-        {state.status === 'ready' && (
-          <>
-            <header className="relative mt-6 pb-2">
-              <FloatingShapes shapes={HERO_SHAPES} baseDelay={0.2} />
-              <div className="relative">
-                <span className="inline-flex items-center gap-2 rounded-full bg-pop-purple/25 px-3 py-1 text-xs font-bold text-ink">
-                  <span className="size-2 rounded-full bg-pop-purple" />
-                  概念清单
-                </span>
-                <AnimatedTitle
-                  segments={[state.projectName]}
-                  className="mt-4 max-w-3xl text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+      {state.status === 'loading' && (
+        <p role="status" className="mt-10 text-sm text-muted">
+          正在加载…
+        </p>
+      )}
+      {state.status === 'error' && (
+        <div className="mt-10">
+          <h1 className="text-4xl text-ink">{state.message}</h1>
+          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+        </div>
+      )}
+      {state.status === 'ready' && (
+        <>
+          <header className="relative mt-6 pb-2">
+            <FloatingShapes shapes={HERO_SHAPES} baseDelay={0.2} />
+            <div className="relative">
+              <span className="inline-flex items-center gap-2 rounded-full bg-pop-purple/25 px-3 py-1 text-xs font-bold text-ink">
+                <span className="size-2 rounded-full bg-pop-purple" />
+                概念清单
+              </span>
+              <AnimatedTitle
+                segments={[state.projectName]}
+                className="mt-4 max-w-3xl text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+              />
+              {list?.status === 'done' ? (
+                <StatPills
+                  stats={[
+                    { value: list.concepts.length, label: '个知识点', tint: 'bg-pop-purple/22' },
+                    { value: list.concepts.filter((c) => c.level === 'must').length, label: '个答辩常问', tint: 'bg-pop-yellow/30' },
+                    { value: list.concepts.reduce((n, c) => n + c.refs.length, 0), label: '处代码位置', tint: 'bg-pop-green/22' },
+                  ]}
                 />
-                {list?.status === 'done' ? (
-                  <StatPills
-                    stats={[
-                      { value: list.concepts.length, label: '个知识点', tint: 'bg-pop-purple/22' },
-                      { value: list.concepts.filter((c) => c.level === 'must').length, label: '个答辩常问', tint: 'bg-pop-yellow/30' },
-                      { value: list.concepts.reduce((n, c) => n + c.refs.length, 0), label: '处代码位置', tint: 'bg-pop-green/22' },
-                    ]}
-                  />
-                ) : (
-                  <p className="mt-4 max-w-2xl text-muted">要讲清楚这个项目，你需要懂哪些概念？每个概念都带你找到它在代码里的位置。</p>
-                )}
-              </div>
-            </header>
+              ) : (
+                <p className="mt-4 max-w-2xl text-muted">要讲清楚这个项目，你需要懂哪些概念？每个概念都带你找到它在代码里的位置。</p>
+              )}
+            </div>
+          </header>
 
-            {list === null && <StartCard onStart={start} starting={starting} error={startError} />}
-            {list?.status === 'running' && <Generating stage={list.stage} />}
-            {list?.status === 'failed' && (
-              <div className="max-w-3xl">
-                <FailedCard message={list.error} onRetry={start} starting={starting} error={startError} />
-              </div>
-            )}
-            {list?.status === 'done' && <ConceptBoard projectId={id} list={list} />}
-          </>
-        )}
-      </main>
-    </div>
+          {list === null && <StartCard onStart={start} starting={starting} error={startError} />}
+          {list?.status === 'running' && <Generating stage={list.stage} />}
+          {list?.status === 'failed' && (
+            <div className="max-w-3xl">
+              <FailedCard message={list.error} onRetry={start} starting={starting} error={startError} />
+            </div>
+          )}
+          {list?.status === 'done' && <ConceptBoard projectId={id} list={list} />}
+        </>
+      )}
+    </FeatureFrame>
   )
 }
 

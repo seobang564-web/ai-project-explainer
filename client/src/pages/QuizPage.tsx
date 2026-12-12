@@ -14,7 +14,7 @@ import {
   type QuizRound,
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
-import { AppHeader } from '../components/AppHeader'
+import { FeatureFrame } from '../components/FeatureFrame'
 import { CodeSnippet } from '../components/CodeSnippet'
 import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
 import { FailedCard, ProgressSteps } from '../components/GenerationCards'
@@ -130,88 +130,85 @@ export function QuizPage() {
   const full = useUsageLeft('analysis') === 0
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-6 pb-24 sm:px-10">
-        <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
-          ← 返回项目
-        </Link>
+    <FeatureFrame guide="quiz">
+      <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
+        ← 返回项目
+      </Link>
 
-        {state.status === 'loading' && (
-          <p role="status" className="mt-10 text-sm text-muted">
-            正在加载…
-          </p>
-        )}
-        {state.status === 'error' && (
-          <div className="mt-10">
-            <h1 className="text-4xl text-ink">{state.message}</h1>
-            <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
-          </div>
-        )}
-        {state.status === 'ready' && data && (
-          <>
-            <header className="relative mt-6 pb-2">
-              <FloatingShapes shapes={HERO_SHAPES} baseDelay={0.2} />
-              <div className="relative">
-                <span className="inline-flex items-center gap-2 rounded-full bg-pop-yellow/40 px-3 py-1 text-xs font-bold text-ink">
-                  <span className="size-2 rounded-full bg-pop-yellow" />
-                  针对代码出题
-                </span>
-                <AnimatedTitle
-                  segments={[state.projectName]}
-                  className="mt-4 max-w-3xl text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+      {state.status === 'loading' && (
+        <p role="status" className="mt-10 text-sm text-muted">
+          正在加载…
+        </p>
+      )}
+      {state.status === 'error' && (
+        <div className="mt-10">
+          <h1 className="text-4xl text-ink">{state.message}</h1>
+          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+        </div>
+      )}
+      {state.status === 'ready' && data && (
+        <>
+          <header className="relative mt-6 pb-2">
+            <FloatingShapes shapes={HERO_SHAPES} baseDelay={0.2} />
+            <div className="relative">
+              <span className="inline-flex items-center gap-2 rounded-full bg-pop-yellow/40 px-3 py-1 text-xs font-bold text-ink">
+                <span className="size-2 rounded-full bg-pop-yellow" />
+                针对代码出题
+              </span>
+              <AnimatedTitle
+                segments={[state.projectName]}
+                className="mt-4 max-w-3xl text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+              />
+              {data.stats.total > 0 ? (
+                <StatPills
+                  stats={[
+                    { value: `${data.stats.answered} / ${data.stats.total}`, label: '已经答了', tint: 'bg-pop-blue/20' },
+                    { value: data.stats.correct, label: '道答对', tint: 'bg-pop-green/25' },
+                    {
+                      value: data.stats.answered > 0 ? `${Math.round((data.stats.correct / data.stats.answered) * 100)}%` : '—',
+                      label: '正确率',
+                      tint: 'bg-pop-yellow/30',
+                    },
+                  ]}
                 />
-                {data.stats.total > 0 ? (
-                  <StatPills
-                    stats={[
-                      { value: `${data.stats.answered} / ${data.stats.total}`, label: '已经答了', tint: 'bg-pop-blue/20' },
-                      { value: data.stats.correct, label: '道答对', tint: 'bg-pop-green/25' },
-                      {
-                        value: data.stats.answered > 0 ? `${Math.round((data.stats.correct / data.stats.answered) * 100)}%` : '—',
-                        label: '正确率',
-                        tint: 'bg-pop-yellow/30',
-                      },
-                    ]}
-                  />
-                ) : (
-                  <p className="mt-4 max-w-2xl text-muted">看懂了没有，做几道题就知道。每道题都指着你自己代码里的一小段来问。</p>
-                )}
-              </div>
-            </header>
+              ) : (
+                <p className="mt-4 max-w-2xl text-muted">看懂了没有，做几道题就知道。每道题都指着你自己代码里的一小段来问。</p>
+              )}
+            </div>
+          </header>
 
-            {rounds.length === 0 && <StartCard onStart={start} starting={starting} error={startError} />}
+          {rounds.length === 0 && <StartCard onStart={start} starting={starting} error={startError} />}
 
-            {rounds.length > 0 && current && (
-              <>
-                <RoundTabs
-                  rounds={rounds}
-                  current={current}
-                  onPick={setPicked}
-                  onMore={start}
-                  starting={starting}
-                  running={running}
-                  full={full}
-                />
-                {startError && (
-                  <p role="alert" className="mt-3 text-sm font-medium text-danger">
-                    {startError}
-                  </p>
-                )}
-                {current.status === 'running' && <Generating stage={current.stage} />}
-                {current.status === 'failed' && (
-                  <div className="max-w-3xl">
-                    <FailedCard title="这一组题没有出成功" message={current.error} onRetry={start} starting={starting} error={null} />
-                  </div>
-                )}
-                {current.status === 'done' && (
-                  <RoundView key={current.id} projectId={id} round={current} onAnswered={onAnswered} />
-                )}
-              </>
-            )}
-          </>
-        )}
-      </main>
-    </div>
+          {rounds.length > 0 && current && (
+            <>
+              <RoundTabs
+                rounds={rounds}
+                current={current}
+                onPick={setPicked}
+                onMore={start}
+                starting={starting}
+                running={running}
+                full={full}
+              />
+              {startError && (
+                <p role="alert" className="mt-3 text-sm font-medium text-danger">
+                  {startError}
+                </p>
+              )}
+              {current.status === 'running' && <Generating stage={current.stage} />}
+              {current.status === 'failed' && (
+                <div className="max-w-3xl">
+                  <FailedCard title="这一组题没有出成功" message={current.error} onRetry={start} starting={starting} error={null} />
+                </div>
+              )}
+              {current.status === 'done' && (
+                <RoundView key={current.id} projectId={id} round={current} onAnswered={onAnswered} />
+              )}
+            </>
+          )}
+        </>
+      )}
+    </FeatureFrame>
   )
 }
 

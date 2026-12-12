@@ -10,7 +10,7 @@ import {
   type TraceStep,
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
-import { AppHeader } from '../components/AppHeader'
+import { FeatureFrame } from '../components/FeatureFrame'
 import { CodeSnippet } from '../components/CodeSnippet'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
 import { FEATURE_LAYER_ORDER, FEATURE_LAYERS } from '../featureLayers'
@@ -80,76 +80,73 @@ export function FeatureTracePage() {
   const feature = state.status === 'ready' ? state.feature : null
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-6 pb-24 sm:px-10">
-        <Link to={`/projects/${id}/features`} className="link-underline mt-8 inline-block text-sm">
-          ← 返回功能列表
-        </Link>
+    <FeatureFrame guide="trace">
+      <Link to={`/projects/${id}/features`} className="link-underline mt-8 inline-block text-sm">
+        ← 返回功能列表
+      </Link>
 
-        {state.status === 'loading' && (
-          <p role="status" className="mt-10 text-sm text-muted">
-            正在加载…
-          </p>
-        )}
-        {state.status === 'error' && (
-          <div className="mt-10">
-            <h1 className="text-4xl text-ink">{state.message}</h1>
-            <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
-          </div>
-        )}
-        {feature && (
-          <>
-            <header className="mt-6">
-              <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-ink">
-                <span className="size-2 rounded-full bg-pop-coral" />
-                功能链路
-              </span>
-              <AnimatedTitle
-                segments={[feature.name]}
-                className="mt-4 text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
-              />
-              {feature.description && <p className="mt-3 max-w-2xl text-muted">{feature.description}</p>}
-            </header>
+      {state.status === 'loading' && (
+        <p role="status" className="mt-10 text-sm text-muted">
+          正在加载…
+        </p>
+      )}
+      {state.status === 'error' && (
+        <div className="mt-10">
+          <h1 className="text-4xl text-ink">{state.message}</h1>
+          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+        </div>
+      )}
+      {feature && (
+        <>
+          <header className="mt-6">
+            <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-ink">
+              <span className="size-2 rounded-full bg-pop-coral" />
+              功能链路
+            </span>
+            <AnimatedTitle
+              segments={[feature.name]}
+              className="mt-4 text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+            />
+            {feature.description && <p className="mt-3 max-w-2xl text-muted">{feature.description}</p>}
+          </header>
 
-            {feature.status === 'idle' && (
-              <section className="mt-10 rounded-card bg-surface p-6 sm:p-8">
-                <h2 className="text-2xl text-ink">追踪这个功能</h2>
-                <p className="mt-2 max-w-2xl text-muted">
-                  AI 会在代码里把这个功能从头走到尾，告诉你每一步在哪个文件的第几行、做了什么。大约需要半分钟到一两分钟，每个功能只追踪一次。
+          {feature.status === 'idle' && (
+            <section className="mt-10 rounded-card bg-surface p-6 sm:p-8">
+              <h2 className="text-2xl text-ink">追踪这个功能</h2>
+              <p className="mt-2 max-w-2xl text-muted">
+                AI 会在代码里把这个功能从头走到尾，告诉你每一步在哪个文件的第几行、做了什么。大约需要半分钟到一两分钟，每个功能只追踪一次。
+              </p>
+              <div className="mt-6">
+                <PrimaryButton onClick={start} disabled={starting}>
+                  {starting ? '正在开始…' : '开始追踪'}
+                </PrimaryButton>
+              </div>
+              {startError && (
+                <p role="alert" className="mt-4 text-sm font-medium text-danger">
+                  {startError}
                 </p>
-                <div className="mt-6">
-                  <PrimaryButton onClick={start} disabled={starting}>
-                    {starting ? '正在开始…' : '开始追踪'}
-                  </PrimaryButton>
-                </div>
-                {startError && (
-                  <p role="alert" className="mt-4 text-sm font-medium text-danger">
-                    {startError}
-                  </p>
-                )}
-              </section>
-            )}
-            {feature.status === 'running' && <Tracing stage={feature.stage} />}
-            {feature.status === 'failed' && (
-              <FailedCard
-                title="这次没有追踪成功"
-                message={feature.error}
-                onRetry={start}
-                starting={starting}
-                error={startError}
-              />
-            )}
-            {feature.status === 'done' && feature.content && !feature.content.found && (
-              <NotFound projectId={id} name={feature.name} reason={feature.content.notFoundReason} />
-            )}
-            {feature.status === 'done' && feature.content?.found && (
-              <TraceView key={feature.id} feature={feature} content={feature.content} />
-            )}
-          </>
-        )}
-      </main>
-    </div>
+              )}
+            </section>
+          )}
+          {feature.status === 'running' && <Tracing stage={feature.stage} />}
+          {feature.status === 'failed' && (
+            <FailedCard
+              title="这次没有追踪成功"
+              message={feature.error}
+              onRetry={start}
+              starting={starting}
+              error={startError}
+            />
+          )}
+          {feature.status === 'done' && feature.content && !feature.content.found && (
+            <NotFound projectId={id} name={feature.name} reason={feature.content.notFoundReason} />
+          )}
+          {feature.status === 'done' && feature.content?.found && (
+            <TraceView key={feature.id} feature={feature} content={feature.content} />
+          )}
+        </>
+      )}
+    </FeatureFrame>
   )
 }
 

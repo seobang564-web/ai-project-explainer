@@ -12,7 +12,7 @@ import {
   type FeatureSummary,
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
-import { AppHeader } from '../components/AppHeader'
+import { FeatureFrame } from '../components/FeatureFrame'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
 import { UsageNote } from '../components/UsageBits'
 import { POP_COLORS } from '../format'
@@ -84,88 +84,85 @@ export function FeaturesPage() {
   }, [busy, id])
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-6 pb-24 sm:px-10">
-        <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
-          ← 返回项目
-        </Link>
+    <FeatureFrame guide="features">
+      <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
+        ← 返回项目
+      </Link>
 
-        {state.status === 'loading' && (
-          <p role="status" className="mt-10 text-sm text-muted">
-            正在加载…
-          </p>
-        )}
-        {state.status === 'error' && (
-          <div className="mt-10">
-            <h1 className="text-4xl text-ink">{state.message}</h1>
-            <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
-          </div>
-        )}
-        {state.status === 'ready' && (
-          <>
-            <header className="mt-6">
-              <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-ink">
-                <span className="size-2 rounded-full bg-pop-coral" />
-                按功能追踪
-              </span>
-              <AnimatedTitle
-                segments={[state.projectName]}
-                className="mt-4 text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
-              />
-              <p className="mt-4 max-w-2xl text-muted">
-                选一个功能，看它从你在界面上点下去开始，经过前端、接口、数据库，再回到你眼前的每一步，以及每一步对应的代码。
-              </p>
-            </header>
-
-            {state.data.list === null && state.data.features.length === 0 && (
-              <StartCard onStart={start} starting={starting} error={startError} />
-            )}
-            {state.data.list?.status === 'running' && <ListProgress stage={state.data.list.stage} />}
-            {state.data.list?.status === 'failed' && (
-              <FailedCard
-                title="这次没能列出功能"
-                message={state.data.list.error}
-                onRetry={start}
-                starting={starting}
-                error={startError}
-              />
-            )}
-
-            {state.data.features.length > 0 && (
-              <section aria-label="功能列表" className="mt-10">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-2xl text-ink">这个项目能做的事</h2>
-                  <p className="text-sm text-muted">
-                    已追踪 {state.data.features.filter((f) => f.status !== 'idle').length} 个 · <UsageNote kind="analysis" />
-                  </p>
-                </div>
-                <ul className="mt-5 grid gap-4 sm:grid-cols-2">
-                  {state.data.features.map((f, i) => (
-                    <FeatureCard key={f.id} projectId={id} feature={f} index={i} />
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            {/* 清单还没列、但想直接输入功能名也可以 */}
-            <CustomFeature
-              projectId={id}
-              full={full}
-              hasList={state.data.features.length > 0}
+      {state.status === 'loading' && (
+        <p role="status" className="mt-10 text-sm text-muted">
+          正在加载…
+        </p>
+      )}
+      {state.status === 'error' && (
+        <div className="mt-10">
+          <h1 className="text-4xl text-ink">{state.message}</h1>
+          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+        </div>
+      )}
+      {state.status === 'ready' && (
+        <>
+          <header className="mt-6">
+            <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-ink">
+              <span className="size-2 rounded-full bg-pop-coral" />
+              按功能追踪
+            </span>
+            <AnimatedTitle
+              segments={[state.projectName]}
+              className="mt-4 text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
             />
-            {state.data.list === null && state.data.features.length > 0 && (
-              <p className="mt-6 text-sm text-muted">
-                还没让 AI 列过功能清单。
-                <button type="button" onClick={start} disabled={starting} className="link-underline ml-1">
-                  让 AI 找一找
-                </button>
-              </p>
-            )}
-          </>
-        )}
-      </main>
-    </div>
+            <p className="mt-4 max-w-2xl text-muted">
+              选一个功能，看它从你在界面上点下去开始，经过前端、接口、数据库，再回到你眼前的每一步，以及每一步对应的代码。
+            </p>
+          </header>
+
+          {state.data.list === null && state.data.features.length === 0 && (
+            <StartCard onStart={start} starting={starting} error={startError} />
+          )}
+          {state.data.list?.status === 'running' && <ListProgress stage={state.data.list.stage} />}
+          {state.data.list?.status === 'failed' && (
+            <FailedCard
+              title="这次没能列出功能"
+              message={state.data.list.error}
+              onRetry={start}
+              starting={starting}
+              error={startError}
+            />
+          )}
+
+          {state.data.features.length > 0 && (
+            <section aria-label="功能列表" className="mt-10">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-2xl text-ink">这个项目能做的事</h2>
+                <p className="text-sm text-muted">
+                  已追踪 {state.data.features.filter((f) => f.status !== 'idle').length} 个 · <UsageNote kind="analysis" />
+                </p>
+              </div>
+              <ul className="mt-5 grid gap-4 sm:grid-cols-2">
+                {state.data.features.map((f, i) => (
+                  <FeatureCard key={f.id} projectId={id} feature={f} index={i} />
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* 清单还没列、但想直接输入功能名也可以 */}
+          <CustomFeature
+            projectId={id}
+            full={full}
+            hasList={state.data.features.length > 0}
+          />
+          {state.data.list === null && state.data.features.length > 0 && (
+            <p className="mt-6 text-sm text-muted">
+              还没让 AI 列过功能清单。
+              <button type="button" onClick={start} disabled={starting} className="link-underline ml-1">
+                让 AI 找一找
+              </button>
+            </p>
+          )}
+        </>
+      )}
+    </FeatureFrame>
   )
 }
 

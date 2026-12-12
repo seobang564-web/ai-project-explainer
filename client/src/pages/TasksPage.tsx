@@ -19,7 +19,7 @@ import {
   type TaskVerdict,
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
-import { AppHeader } from '../components/AppHeader'
+import { FeatureFrame } from '../components/FeatureFrame'
 import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
 import { FailedCard, PrimaryButton, ProgressSteps } from '../components/GenerationCards'
 import { RichText } from '../components/RichText'
@@ -126,95 +126,92 @@ export function TasksPage() {
   const hasFailed = rounds.some((r) => r.status === 'failed')
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
-      <main className="mx-auto max-w-5xl px-6 pb-24 sm:px-10">
-        <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
-          ← 返回项目
-        </Link>
+    <FeatureFrame guide="tasks">
+      <Link to={`/projects/${id}`} className="link-underline mt-8 inline-block text-sm">
+        ← 返回项目
+      </Link>
 
-        {state.status === 'loading' && (
-          <p role="status" className="mt-10 text-sm text-muted">
-            正在加载…
-          </p>
-        )}
-        {state.status === 'error' && (
-          <div className="mt-10">
-            <h1 className="text-4xl text-ink">{state.message}</h1>
-            <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
-          </div>
-        )}
-        {state.status === 'ready' && data && (
-          <>
-            <header className="relative mt-6 pb-2">
-              <FloatingShapes shapes={HERO_SHAPES} baseDelay={0.2} />
-              <div className="relative">
-                <Chip />
-                <AnimatedTitle
-                  segments={[state.projectName]}
-                  className="mt-4 max-w-3xl text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+      {state.status === 'loading' && (
+        <p role="status" className="mt-10 text-sm text-muted">
+          正在加载…
+        </p>
+      )}
+      {state.status === 'error' && (
+        <div className="mt-10">
+          <h1 className="text-4xl text-ink">{state.message}</h1>
+          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+        </div>
+      )}
+      {state.status === 'ready' && data && (
+        <>
+          <header className="relative mt-6 pb-2">
+            <FloatingShapes shapes={HERO_SHAPES} baseDelay={0.2} />
+            <div className="relative">
+              <Chip />
+              <AnimatedTitle
+                segments={[state.projectName]}
+                className="mt-4 max-w-3xl text-[2.25rem] leading-[1.15] break-words text-ink sm:text-5xl [&>span]:whitespace-normal"
+              />
+              {data.stats.total > 0 ? (
+                <StatPills
+                  stats={[
+                    { value: data.stats.total, label: '个任务', tint: 'bg-pop-blue/20' },
+                    { value: data.stats.tried, label: '个动手试过', tint: 'bg-pop-yellow/30' },
+                    { value: data.stats.passed, label: '个已经通过', tint: 'bg-pop-green/28' },
+                  ]}
                 />
-                {data.stats.total > 0 ? (
-                  <StatPills
-                    stats={[
-                      { value: data.stats.total, label: '个任务', tint: 'bg-pop-blue/20' },
-                      { value: data.stats.tried, label: '个动手试过', tint: 'bg-pop-yellow/30' },
-                      { value: data.stats.passed, label: '个已经通过', tint: 'bg-pop-green/28' },
-                    ]}
-                  />
-                ) : (
-                  <p className="mt-4 max-w-2xl text-muted">能看懂和能动手改是两回事。让 AI 布置几个小改动，自己改出来试试。</p>
-                )}
-              </div>
-            </header>
+              ) : (
+                <p className="mt-4 max-w-2xl text-muted">能看懂和能动手改是两回事。让 AI 布置几个小改动，自己改出来试试。</p>
+              )}
+            </div>
+          </header>
 
-            {rounds.length === 0 && (
-              <IntroCard
-                tint="bg-pop-green/18"
-                title="让 AI 布置几个小任务"
-                text="一次布置 3 个，大约需要一分钟。每个任务只要改一小段代码。"
-                points={INTRO}
-                button="布置第一组任务"
-                onStart={start}
-                starting={starting}
-                disabled={noneLeft}
-                error={startError}
-              >
-                <p className="mt-3">
-                  <UsageNote kind="analysis" />
-                </p>
-              </IntroCard>
-            )}
-
-            {rounds.map((round) => (
-              <RoundSection key={round.id} projectId={id} round={round} onRetry={start} starting={starting} />
-            ))}
-
-            {rounds.length > 0 && !running && !hasFailed && (
-              <div className="mt-10 flex flex-wrap items-center gap-4">
-                <motion.button
-                  type="button"
-                  onClick={start}
-                  disabled={starting || noneLeft}
-                  whileHover={reduce || starting || noneLeft ? undefined : { y: -2 }}
-                  whileTap={reduce || starting || noneLeft ? undefined : { scale: 0.94 }}
-                  transition={bouncy}
-                  className="rounded-full border-2 border-dashed border-ink bg-pop-green/30 px-5 py-2 font-bold text-ink disabled:opacity-60"
-                >
-                  {starting ? '正在开始…' : '＋ 再布置一组'}
-                </motion.button>
+          {rounds.length === 0 && (
+            <IntroCard
+              tint="bg-pop-green/18"
+              title="让 AI 布置几个小任务"
+              text="一次布置 3 个，大约需要一分钟。每个任务只要改一小段代码。"
+              points={INTRO}
+              button="布置第一组任务"
+              onStart={start}
+              starting={starting}
+              disabled={noneLeft}
+              error={startError}
+            >
+              <p className="mt-3">
                 <UsageNote kind="analysis" />
-              </div>
-            )}
-            {rounds.length > 0 && startError && (
-              <p role="alert" className="mt-3 text-sm font-medium text-danger">
-                {startError}
               </p>
-            )}
-          </>
-        )}
-      </main>
-    </div>
+            </IntroCard>
+          )}
+
+          {rounds.map((round) => (
+            <RoundSection key={round.id} projectId={id} round={round} onRetry={start} starting={starting} />
+          ))}
+
+          {rounds.length > 0 && !running && !hasFailed && (
+            <div className="mt-10 flex flex-wrap items-center gap-4">
+              <motion.button
+                type="button"
+                onClick={start}
+                disabled={starting || noneLeft}
+                whileHover={reduce || starting || noneLeft ? undefined : { y: -2 }}
+                whileTap={reduce || starting || noneLeft ? undefined : { scale: 0.94 }}
+                transition={bouncy}
+                className="rounded-full border-2 border-dashed border-ink bg-pop-green/30 px-5 py-2 font-bold text-ink disabled:opacity-60"
+              >
+                {starting ? '正在开始…' : '＋ 再布置一组'}
+              </motion.button>
+              <UsageNote kind="analysis" />
+            </div>
+          )}
+          {rounds.length > 0 && startError && (
+            <p role="alert" className="mt-3 text-sm font-medium text-danger">
+              {startError}
+            </p>
+          )}
+        </>
+      )}
+    </FeatureFrame>
   )
 }
 
@@ -345,28 +342,25 @@ export function TaskPage() {
   }, [id, taskId])
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader wide />
-      <main className="mx-auto max-w-7xl px-6 pb-24 sm:px-10">
-        <Link to={`/projects/${id}/tasks`} className="link-underline mt-8 inline-block text-sm">
-          ← 返回任务列表
-        </Link>
-        {state.status === 'loading' && (
-          <p role="status" className="mt-10 text-sm text-muted">
-            正在加载…
-          </p>
-        )}
-        {state.status === 'error' && (
-          <div className="mt-10">
-            <h1 className="text-4xl text-ink">{state.message}</h1>
-            <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
-          </div>
-        )}
-        {state.status === 'ready' && (
-          <Workbench key={state.task.id} projectId={id} task={state.task} onChange={(task) => setState({ status: 'ready', task })} />
-        )}
-      </main>
-    </div>
+    <FeatureFrame guide="task" width="wide">
+      <Link to={`/projects/${id}/tasks`} className="link-underline mt-8 inline-block text-sm">
+        ← 返回任务列表
+      </Link>
+      {state.status === 'loading' && (
+        <p role="status" className="mt-10 text-sm text-muted">
+          正在加载…
+        </p>
+      )}
+      {state.status === 'error' && (
+        <div className="mt-10">
+          <h1 className="text-4xl text-ink">{state.message}</h1>
+          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+        </div>
+      )}
+      {state.status === 'ready' && (
+        <Workbench key={state.task.id} projectId={id} task={state.task} onChange={(task) => setState({ status: 'ready', task })} />
+      )}
+    </FeatureFrame>
   )
 }
 
