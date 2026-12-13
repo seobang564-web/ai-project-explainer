@@ -33,7 +33,7 @@ import { getMastery, startMastery } from "../services/mastery";
 
 export const projectsRouter = Router();
 
-const NO_KEY = { error: "还没有填 Claude API key。点右上角的“设置”填好之后再试" };
+const NO_KEY = { error: "还没有设置好 AI 服务的 API key。点右上角的“设置”填好之后再试" };
 
 // 上传的 zip 只放在内存里，不落盘。本地工具，不限制压缩包大小
 const upload = multer({

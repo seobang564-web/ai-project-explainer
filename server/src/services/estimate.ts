@@ -4,7 +4,8 @@
 // 按各个功能实际的做法（一次读完还是先写文件摘要、用哪个模型、最多输出多少）算一遍。
 // 给出两个数："大约"按常见情况算，"最多"按每次请求都用满输出上限算，实际花费一般不会超过它。
 import { MODELS, REQUEST_TOKEN_BUDGET } from "../lib/anthropic";
-import { costUsd } from "../lib/pricing";
+import { estimateCostUsd } from "../lib/pricing";
+import { activeCompatConfig, activeProvider, PRESETS } from "../lib/providers";
 import { prisma } from "../lib/prisma";
 import { BATCH_ESTIMATED_TOKENS, DATA_LANGUAGES, MAX_SUMMARY_BATCHES } from "./overview";
 
@@ -22,6 +23,8 @@ const LOCATED_TOKENS = 50_000; // 大项目追踪功能时最多带这么多相�
 const MASTERY_FILES = 400; // 掌握度地图最多让 AI 分这么多个文件（见 mastery.ts）
 // 结果"大约"超过这个数时，前端点按钮之后会再确认一次。一般只有特别大的项目（要分很多批写摘要）才会超过
 export const CONFIRM_USD = 0.3;
+// 算不出金额（没填价格）或者不花钱（本机模型）时，按要读的量来决定：超过这么多 token 也再确认一次（会很慢）
+const CONFIRM_TOKENS = 1_500_000;
 
 // 不值得出题的文件类型（和 quiz.ts 一致）
 const NOT_CODE = new Set(["JSON", "YAML", "TOML", "XML", "Markdown", "文本", "CSV", "配置", "其他", "Jupyter Notebook"]);
@@ -34,8 +37,11 @@ interface Call {
 
 export interface Estimate {
   kind: EstimateKind;
-  typicalUsd: number;
-  highUsd: number;
+  provider: string; // 现在用的是哪家，显示用
+  // 两个金额：没填价格时为 null（只能告诉使用者大概要读多少 token）
+  typicalUsd: number | null;
+  highUsd: number | null;
+  free: boolean; // 不花钱（本机的模型）
   inputTokens: number; // 大约要发给 AI 读的 token 数（所有请求加起来）
   summaryBatches: number; // 要先分几批写文件摘要；0 表示不用写，或者之前已经写好了
   needsConfirm: boolean;
@@ -160,14 +166,29 @@ export async function estimateCost(projectId: string, kind: EstimateKind): Promi
     }
   }
 
-  const sum = (calls: Call[]) => calls.reduce((n, c) => n + costUsd(c.model, c.input, c.output), 0);
+  // 有一次请求算不出金额，整个就算不出
+  const sum = (calls: Call[]): number | null => {
+    let total = 0;
+    for (const c of calls) {
+      const cost = estimateCostUsd(c.model, c.input, c.output);
+      if (cost === null) return null;
+      total += cost;
+    }
+    return total;
+  };
   const typicalUsd = sum(typical);
+  const highUsd = sum(high);
+  const inputTokens = typical.reduce((n, c) => n + c.input, 0);
+  const compat = activeCompatConfig();
+  const free = compat !== null && compat.prices.strong?.input === 0 && compat.prices.strong.output === 0 && compat.prices.fast?.input === 0 && compat.prices.fast.output === 0;
   return {
     kind,
+    provider: PRESETS[activeProvider()].name,
     typicalUsd,
-    highUsd: Math.max(typicalUsd, sum(high)),
-    inputTokens: typical.reduce((n, c) => n + c.input, 0),
+    highUsd: typicalUsd === null || highUsd === null ? null : Math.max(typicalUsd, highUsd),
+    free,
+    inputTokens,
     summaryBatches,
-    needsConfirm: typicalUsd >= CONFIRM_USD,
+    needsConfirm: typicalUsd === null || free ? inputTokens >= CONFIRM_TOKENS : typicalUsd >= CONFIRM_USD,
   };
 }

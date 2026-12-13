@@ -1,5 +1,7 @@
-// 调用 Claude 的统一入口。
+// 调用 AI 的统一入口。默认用 Claude；在"设置"里换成别家（OpenAI 接口格式）时，askJson 和 countRequestTokens
+// 会自动转到 lib/openaiCompat.ts，各个功能的代码不用管现在用的是哪家。
 //
+// 下面说的都是 Claude 的情况。
 // API key 由使用者自己提供，有两个来源，前一个优先：
 //   1. 在页面的"设置"里填的（存在本机数据库的 Setting 表里，见 services/settings.ts）
 //   2. server/.env 里的 ANTHROPIC_API_KEY
@@ -7,10 +9,13 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
-import { prisma } from "./prisma";
+import { estimateTokens } from "../services/chunker";
+import { askJsonCompat, describeCompatError } from "./openaiCompat";
 import { costUsd } from "./pricing";
+import { activeCompatConfig, PRESETS, tierOf } from "./providers";
+import { recordCall } from "./spending";
 
-// 模型分工（见 README 第 2 节）
+// 模型分工。换成别家时，Haiku 那几项用"快模型"，其余用"强模型"（见 lib/providers.ts）
 export const MODELS = {
   overview: "claude-sonnet-5-5", // 全景图：需要跨文件推理
   summary: "claude-haiku-5-5", // 逐文件摘要：量大、难度低
@@ -46,7 +51,10 @@ export function currentApiKey(): { key: string; source: "app" | "env" } | null {
   return fromEnv ? { key: fromEnv, source: "env" } : null;
 }
 
+// 现在用的这家 AI 能不能用了（Claude：有 key；别家：在设置里保存过）
 export function hasApiKey(): boolean {
+  const compat = activeCompatConfig();
+  if (compat) return compat.strongModel !== "" && (compat.apiKey !== "" || !PRESETS[compat.provider].needsKey);
   return currentApiKey() !== null;
 }
 
@@ -90,6 +98,8 @@ export interface AiUsage {
 // 用官方接口数一数这次请求有多少 token（这个接口本身不收费）。
 // 要求模型返回的 JSON 结构也占 token，所以一起算进去，这样数出来的才是真正发出去的大小。
 export async function countRequestTokens(model: string, system: string, user: string, schema: z.ZodType): Promise<number> {
+  // 别家没有计 token 的接口，按字数估算。字数估算一般比实际少两成，所以乘 1.25；输出格式的说明大约 2000 token
+  if (activeCompatConfig()) return Math.ceil(estimateTokens(system + user) * 1.25) + 2000;
   const res = await getAnthropic().beta.messages.countTokens({
     model,
     system,
@@ -117,6 +127,12 @@ export async function askJson<Schema extends z.ZodType>(
   const { model, system, user, schema, maxTokens, effort } = options;
   const requestTokens = options.knownTokens ?? (await countRequestTokens(model, system, user, schema));
   if (requestTokens > REQUEST_TOKEN_HARD_LIMIT) throw new RequestTooLargeError(requestTokens);
+
+  const compat = activeCompatConfig();
+  if (compat) {
+    const result = await askJsonCompat({ config: compat, tier: tierOf(model), system, user, schema, maxTokens, effort });
+    return { ...result, requestTokens };
+  }
 
   // 用流式接收：输出较长时不会因为等太久而超时。finalMessage() 会等到全部收完。
   const stream = getAnthropic().beta.messages.stream({
@@ -147,7 +163,7 @@ export async function askJson<Schema extends z.ZodType>(
   try {
     message = await stream.finalMessage();
   } catch (err) {
-    await recordCall(billed); // 回答出了问题也已经花了钱，照样记上
+    await recordClaudeCall(billed); // 回答出了问题也已经花了钱，照样记上
     if (stopReason === "max_tokens") throw new AiError("AI 的回答太长被截断了，请重试");
     if (stopReason === "refusal") throw new AiError("AI 拒绝分析这份代码，可以换一个项目试试");
     if (err instanceof Error && err.message.startsWith("Failed to parse structured output")) {
@@ -159,7 +175,7 @@ export async function askJson<Schema extends z.ZodType>(
     inputTokens: message.usage.input_tokens,
     outputTokens: message.usage.output_tokens,
   };
-  await recordCall({ model: message.model, ...usage });
+  await recordClaudeCall({ model: message.model, ...usage });
 
   if (message.stop_reason === "refusal") {
     throw new AiError("AI 拒绝分析这份代码，可以换一个项目试试");
@@ -173,21 +189,16 @@ export async function askJson<Schema extends z.ZodType>(
   return { data: message.parsed_output as z.infer<Schema>, usage, requestTokens };
 }
 
-// 记一笔花费（"设置"里显示累计花了多少）。记账失败不影响生成本身
-async function recordCall(call: { model: string; inputTokens: number; outputTokens: number }): Promise<void> {
-  if (call.inputTokens === 0 && call.outputTokens === 0) return; // 请求没真正发出去，没有花钱
-  try {
-    await prisma.aiCall.create({
-      data: { ...call, costMicros: Math.round(costUsd(call.model, call.inputTokens, call.outputTokens) * 1_000_000) },
-    });
-  } catch (err) {
-    console.error("记录花费失败", err);
-  }
+// 记一笔花费（"设置"里显示累计花了多少）
+function recordClaudeCall(call: { model: string; inputTokens: number; outputTokens: number }): Promise<void> {
+  return recordCall({ provider: "anthropic", ...call, costUsd: costUsd(call.model, call.inputTokens, call.outputTokens) });
 }
 
 // 把 SDK 抛出的错误翻译成可以给用户看的一句话。详细原因只写在服务器日志里。
 export function describeAiError(err: unknown): string {
   if (err instanceof AiError) return err.message;
+  const compat = describeCompatError(err);
+  if (compat) return compat;
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
     return "API key 无效或没有权限。请点右上角的“设置”重新填一个";
   }

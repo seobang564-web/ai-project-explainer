@@ -1,12 +1,30 @@
 import { Router } from "express";
 import { z } from "zod";
-import { apiKeyStatus, clearApiKey, saveApiKey, SettingsError, spendingSummary, testCurrentApiKey } from "../services/settings";
+import {
+  apiKeyStatus,
+  clearApiKey,
+  providerInputSchema,
+  providerSettings,
+  saveApiKey,
+  saveProvider,
+  SettingsError,
+  spendingSummary,
+  testCurrentApiKey,
+} from "../services/settings";
 
 export const settingsRouter = Router();
 
-// 现在的设置：有没有 API key、从哪来、末四位；以及累计花了多少钱
+// 现在的设置：用哪家、有没有 key、从哪来、末四位；各家的预设和保存过的设置；以及累计花了多少钱
 settingsRouter.get("/", async (_req, res) => {
-  res.json({ apiKey: apiKeyStatus(), spending: await spendingSummary() });
+  res.json({ apiKey: apiKeyStatus(), provider: providerSettings(), spending: await spendingSummary() });
+});
+
+// 切换用哪家 AI（换成别家时会先检测能不能用）
+settingsRouter.put("/provider", async (req, res) => {
+  const parsed = providerInputSchema.safeParse(req.body);
+  if (!parsed.success) throw new SettingsError(400, "设置的内容不完整，请检查后再保存");
+  await saveProvider(parsed.data);
+  res.json({ apiKey: apiKeyStatus(), provider: providerSettings() });
 });
 
 const keySchema = z.object({ key: z.string().max(1000) });

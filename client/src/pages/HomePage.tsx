@@ -106,7 +106,7 @@ export function HomePage() {
               {ICONS.braces}
             </span>
             <p className="min-w-0 flex-1 text-ink">
-              <span className="font-display font-bold">还差一步：填上你的 Claude API key。</span>{' '}
+              <span className="font-display font-bold">还差一步：填上 AI 服务的 API key。</span>{' '}
               <span className="text-ink/75">现在就可以导入项目，但生成讲解之前需要它。</span>
             </p>
             <motion.button

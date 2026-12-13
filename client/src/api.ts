@@ -27,25 +27,90 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   return data as T
 }
 
-// ---------- 设置：使用者自己的 Claude API key ----------
+// ---------- 设置：用哪家 AI、使用者自己的 API key ----------
+
+export type ProviderId = 'anthropic' | 'openai' | 'deepseek' | 'qwen' | 'kimi' | 'ollama' | 'custom'
 
 // 后端只告诉前端"有没有、从哪来、末四位"，不会返回完整的 key
-export interface ApiKeyStatus {
+export interface ClaudeKeyStatus {
   configured: boolean
   source: 'app' | 'env' | null // app：在设置里填的；env：写在 server/.env 里的
   hint: string | null // 末四位
 }
+
+// 现在用的这家能不能用了。claude 单独给 Claude 那一栏用
+export interface ApiKeyStatus extends ClaudeKeyStatus {
+  provider: ProviderId
+  providerName: string
+  claude: ClaudeKeyStatus
+}
+
+// 美元 / 每百万 token
+export interface Price {
+  input: number
+  output: number
+}
+
+export interface TierPrices {
+  strong: Price | null // null：没填价格
+  fast: Price | null
+}
+
+export interface ProviderPreset {
+  id: ProviderId
+  name: string
+  baseUrl: string
+  strongModel: string
+  fastModel: string
+  prices: TierPrices
+  needsKey: boolean
+  keyUrl: string | null
+  note: string
+}
+
+export interface SavedProvider {
+  provider: ProviderId
+  baseUrl: string
+  strongModel: string
+  fastModel: string
+  prices: TierPrices
+  hasKey: boolean
+  keyHint: string | null
+}
+
+export interface ProviderSettings {
+  active: ProviderId
+  presets: ProviderPreset[]
+  saved: Partial<Record<ProviderId, SavedProvider>>
+}
+
+export type ProviderInput =
+  | { provider: 'anthropic' }
+  | {
+      provider: Exclude<ProviderId, 'anthropic'>
+      baseUrl: string
+      apiKey?: string // 不填就用之前保存的
+      strongModel: string
+      fastModel: string
+      prices: TierPrices
+    }
 
 // 累计花了多少钱（每次调用 Claude 后端都会记一笔）
 export interface Spending {
   totalUsd: number
   monthUsd: number
   calls: number
+  unpricedCalls: number // 没填价格的服务调用的次数，没算进金额
   since: string | null // 第一笔记录的时间；还没花过钱时为空
 }
 
 export function getSettings() {
-  return api<{ apiKey: ApiKeyStatus; spending: Spending }>('/settings')
+  return api<{ apiKey: ApiKeyStatus; provider: ProviderSettings; spending: Spending }>('/settings')
+}
+
+// 切换用哪家 AI。换成别家时后端会先检测，不能用时抛出带原因的错误
+export function saveProvider(input: ProviderInput) {
+  return api<{ apiKey: ApiKeyStatus; provider: ProviderSettings }>('/settings/provider', { method: 'PUT', body: JSON.stringify(input) })
 }
 
 // 保存 key。后端会先检测它能不能用，不能用时抛出带原因的错误
@@ -179,8 +244,10 @@ export type EstimateKind = 'overview' | 'guide' | 'features' | 'trace' | 'concep
 
 export interface Estimate {
   kind: EstimateKind
-  typicalUsd: number // 大约
-  highUsd: number // 最多
+  provider: string // 现在用的是哪家
+  typicalUsd: number | null // 大约。没填价格时为 null，算不出金额
+  highUsd: number | null // 最多
+  free: boolean // 本机模型，不花钱
   inputTokens: number // 大约要发给 AI 读多少 token
   summaryBatches: number // 要先分几批写文件摘要
   needsConfirm: boolean // 比较贵，点按钮后要再确认一次

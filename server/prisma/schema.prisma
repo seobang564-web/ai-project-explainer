@@ -16,10 +16,12 @@ datasource db {
 model AiCall {
   id           String   @id @default(cuid())
   createdAt    DateTime @default(now())
+  provider     String   @default("anthropic") // 哪家 AI 服务（见 lib/providers.ts）
   model        String // 实际回答的模型
   inputTokens  Int
   outputTokens Int // 包括模型思考用掉的 token（同样按输出计费）
-  costMicros   Int // 按当时的官方价格算出的费用，单位是百万分之一美元
+  costMicros   Int // 按当时的价格算出的费用，单位是百万分之一美元
+  priced       Boolean  @default(true) // false：这家服务没填价格，费用记为 0
 
   @@index([createdAt])
 }

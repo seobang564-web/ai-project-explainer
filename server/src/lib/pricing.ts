@@ -1,10 +1,12 @@
-// Claude 的价格和费用计算。用在两个地方：
+// 价格和费用计算。用在两个地方：
 //   1. 每次调用之后记一笔实际花费（lib/anthropic.ts）；
 //   2. 生成之前估算大概要花多少（services/estimate.ts）。
 //
-// 价格是 2026 年 12 月 Anthropic 官方的标价（美元 / 每百万 token），以官网为准：
+// Claude 的价格是 2026 年 12 月 Anthropic 官方的标价（美元 / 每百万 token），以官网为准：
 // https://platform.claude.com/docs/en/about-claude/pricing
-// 改价格只需要改这里。
+// 改价格只需要改这里。别家服务的价格在"设置"里填（预设值见 lib/providers.ts）。
+import { activeCompatConfig, tierOf } from "./providers";
+
 interface Price {
   input: number;
   output: number;
@@ -39,4 +41,17 @@ export function costUsd(model: string, inputTokens: number, outputTokens: number
   const inputRate = long ? p.longInput! : p.input;
   const outputRate = long ? p.longOutput! : p.output;
   return (inputTokens * inputRate + outputTokens * outputRate) / 1_000_000;
+}
+
+// 换成别家服务时，按设置里填的这一档的价格算；没填价格时返回 null（算不出金额）
+export function compatCostUsd(price: { input: number; output: number } | null, inputTokens: number, outputTokens: number): number | null {
+  if (!price) return null;
+  return (inputTokens * price.input + outputTokens * price.output) / 1_000_000;
+}
+
+// 估算时用：model 是 lib/anthropic.ts 里 MODELS 的 Claude 模型名。现在用别家时换成那一档的价格
+export function estimateCostUsd(claudeModel: string, inputTokens: number, outputTokens: number): number | null {
+  const config = activeCompatConfig();
+  if (!config) return costUsd(claudeModel, inputTokens, outputTokens);
+  return compatCostUsd(config.prices[tierOf(claudeModel)], inputTokens, outputTokens);
 }

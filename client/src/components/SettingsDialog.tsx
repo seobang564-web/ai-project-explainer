@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { getSettings, type Spending } from '../api'
 import { closeDialog, useDialog } from '../appState'
 import { formatUsd } from '../format'
-import { ApiKeyForm } from './ApiKeyForm'
+import { ProviderSettingsPanel } from './ProviderSettings'
 import { CloseButton, Modal } from './Modal'
 import { SHAPES } from './Shapes'
 
 // Claude 控制台：在这里创建 API key
 export const CONSOLE_URL = 'https://platform.claude.com/'
 
-// 设置弹窗。目前只有一项：自己的 Claude API key
+// 设置弹窗：用哪家 AI（以及 key），花了多少钱
 export function SettingsDialog() {
   const open = useDialog() === 'settings'
   return (
@@ -25,22 +25,12 @@ export function SettingsDialog() {
           <CloseButton onClick={closeDialog} />
         </div>
 
-        <h3 className="mt-7 text-xl text-ink">Claude API key</h3>
+        <h3 className="mt-7 text-xl text-ink">用哪家 AI</h3>
         <p className="mt-1.5 text-sm text-muted">
-          讲解、出题、答辩都是 Claude 写的，所以要用你自己的 API key。费用按用量算在你自己的 Claude 账号上，这个工具本身不收费。还没有的话，到{' '}
-          <a href={CONSOLE_URL} target="_blank" rel="noreferrer" className="link-underline">
-            Claude 控制台
-          </a>{' '}
-          新建一个。
+          讲解、出题、答辩都是 AI 写的，要用你自己的 API key，费用按用量算在你自己的账号上，这个工具本身不收费。默认用
+          Claude，也可以换成兼容 OpenAI 接口格式的其他服务。
         </p>
-        <div className="mt-5">
-          <ApiKeyForm />
-        </div>
-
-        <ul className="mt-6 space-y-1.5 text-sm text-muted">
-          <li>· key 只保存在这台电脑的数据库文件里，页面上只显示末四位。</li>
-          <li>· 也可以写在 server/.env 的 ANTHROPIC_API_KEY 里。两边都有时，用这里填的。</li>
-        </ul>
+        <ProviderSettingsPanel />
 
         <h3 className="mt-8 text-xl text-ink">花了多少钱</h3>
         <SpendingSummary />
@@ -87,7 +77,8 @@ function SpendingSummary() {
         </div>
       </dl>
       <p className="mt-2 text-sm text-muted">
-        一共调用了 {spending.calls} 次 Claude。按官方价格估算，实际以 Claude 控制台的账单为准。
+        一共调用了 {spending.calls} 次 AI。按官方价格（别家按你在上面填的价格）估算，实际以各家控制台的账单为准。
+        {spending.unpricedCalls > 0 && ` 其中 ${spending.unpricedCalls} 次用的服务没有填价格，没算进去。`}
       </p>
     </div>
   )

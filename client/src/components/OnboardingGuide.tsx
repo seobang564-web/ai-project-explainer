@@ -24,7 +24,7 @@ interface GuideStep {
 
 const STEPS: GuideStep[] = [
   { nav: '认识一下', title: '读懂你自己的项目', tint: 'bg-pop-blue/18', dot: 'bg-pop-blue', shape: 'nodes' },
-  { nav: '填 API key', title: '填上你的 Claude API key', tint: 'bg-pop-yellow/28', dot: 'bg-pop-yellow', shape: 'braces' },
+  { nav: '填 API key', title: '填上你的 API key', tint: 'bg-pop-yellow/28', dot: 'bg-pop-yellow', shape: 'braces' },
   { nav: '导入项目', title: '导入第一个项目', tint: 'bg-pop-coral/16', dot: 'bg-pop-coral', shape: 'folder' },
   { nav: '学习顺序', title: '按这个顺序学', tint: 'bg-pop-green/18', dot: 'bg-pop-green', shape: 'check' },
 ]
@@ -226,7 +226,7 @@ function WelcomeStep() {
         ))}
       </ul>
       <Note>
-        这个工具在<Strong>你自己的电脑上</Strong>运行，项目和学习记录都存在这台电脑里。只有让 AI 讲解时，相关的代码才会发给 Claude。
+        这个工具在<Strong>你自己的电脑上</Strong>运行，项目和学习记录都存在这台电脑里。只有让 AI 讲解时，相关的代码才会发给你选的 AI 服务（默认是 Claude）。
       </Note>
     </>
   )
@@ -239,7 +239,8 @@ function KeyStep() {
   return (
     <>
       <p className="mt-3 text-muted">
-        讲解是 Claude 写的，所以需要一个你自己的 API key。费用按用量算在你自己的 Claude 账号上，这个工具本身不收费。
+        讲解是 AI 写的，默认用 Claude，所以需要一个你自己的 API key。费用按用量算在你自己的账号上，这个工具本身不收费。
+        也可以在右上角的<Strong>设置</Strong>里换成 OpenAI、DeepSeek、通义千问、Kimi，或者在本机跑的 Ollama。
       </p>
       {!status?.configured && (
         <ol className="mt-5 space-y-2.5">
@@ -264,7 +265,15 @@ function KeyStep() {
         </ol>
       )}
       <div className="mt-5">
-        <ApiKeyForm />
+        {status && status.provider !== 'anthropic' ? (
+          <p className={`rounded-field px-4 py-3 text-sm font-semibold text-ink ${status.configured ? 'bg-pop-green/18' : 'bg-pop-yellow/25'}`}>
+            {status.configured
+              ? `已经设置好了，现在用的是 ${status.providerName}。`
+              : `现在选的是 ${status.providerName}，还没有设置好，请到右上角的“设置”里检查。`}
+          </p>
+        ) : (
+          <ApiKeyForm />
+        )}
       </div>
       <Note>
         key 只保存在这台电脑上，页面上只显示末四位。现在没有也可以先跳过，之后点右上角的<Strong>设置</Strong>再填；没填之前可以导入项目，但不能生成讲解。

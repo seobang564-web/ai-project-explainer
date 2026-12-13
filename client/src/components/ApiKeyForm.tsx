@@ -11,7 +11,8 @@ type Notice = { kind: 'ok' | 'error'; text: string } | null
 // key 只发给这台电脑上的后端，由后端保存；页面上只显示末四位。
 export function ApiKeyForm() {
   const reduce = useReducedMotion()
-  const status = useApiKeyStatus()
+  const status = useApiKeyStatus()?.claude ?? null // 这个表单只管 Claude 的 key
+  const loading = useApiKeyStatus() === null
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState<null | 'save' | 'test' | 'clear'>(null)
   const [notice, setNotice] = useState<Notice>(null)
@@ -36,7 +37,7 @@ export function ApiKeyForm() {
     void run('save', async () => {
       setApiKeyStatus((await saveApiKey(key.trim())).apiKey)
       setKey('')
-      return '检测通过，已经保存好了。'
+      return '检测通过，已经保存好了，现在用的是 Claude。'
     })
   }
 
@@ -65,7 +66,7 @@ export function ApiKeyForm() {
           </svg>
         </motion.span>
         <p className="min-w-0 flex-1 text-sm font-semibold text-ink">
-          {status === null && '正在查看…'}
+          {loading && '正在查看…'}
           {status && !status.configured && '还没有填 API key'}
           {status?.configured && (
             <>
