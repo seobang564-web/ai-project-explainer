@@ -14,7 +14,8 @@ import {
   type StartTraceResult,
 } from "../services/features";
 import { getGuide, startGuide } from "../services/guide";
-import { getProject, importProject, listProjects, projectExists } from "../services/projects";
+import { deleteProject, getProject, importProject, listProjects, projectExists } from "../services/projects";
+import { ESTIMATE_KINDS, estimateCost, type EstimateKind } from "../services/estimate";
 import { askQuestion, getFile, QUESTION_MAX, QuestionError } from "../services/questions";
 import { getConcepts, startConcepts } from "../services/concepts";
 import { answerQuiz, getQuiz, startQuizRound } from "../services/quiz";
@@ -91,6 +92,35 @@ projectsRouter.get("/:id", async (req, res) => {
     return;
   }
   res.json({ project });
+});
+
+// 删除项目（前端会先让使用者确认）。删掉之后不能恢复
+projectsRouter.delete("/:id", async (req, res) => {
+  const result = await deleteProject(req.params.id);
+  if (result === "not_found") {
+    res.status(404).json({ error: "项目不存在" });
+    return;
+  }
+  if (result === "busy") {
+    res.status(409).json({ error: "这个项目还有内容正在生成，等它完成（或失败）之后再删除" });
+    return;
+  }
+  res.status(204).end();
+});
+
+// 估算生成某一项内容大概要花多少钱（不调用 AI，不花钱）。kind 见 services/estimate.ts
+projectsRouter.get("/:id/estimate", async (req, res) => {
+  const kind = String(req.query.kind ?? "");
+  if (!(ESTIMATE_KINDS as readonly string[]).includes(kind)) {
+    res.status(400).json({ error: "不认识要估算的内容" });
+    return;
+  }
+  const estimate = await estimateCost(req.params.id, kind as EstimateKind);
+  if (!estimate) {
+    res.status(404).json({ error: "项目不存在" });
+    return;
+  }
+  res.json({ estimate });
 });
 
 // 开始生成项目全景图。生成要几十秒，所以这里只负责"启动"，马上返回当前状态；

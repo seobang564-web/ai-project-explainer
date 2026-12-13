@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import {
   ApiError,
@@ -12,6 +12,7 @@ import {
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { AppHeader } from '../components/AppHeader'
+import { DeleteProjectDialog, TrashIcon } from '../components/DeleteProjectDialog'
 import { InfoRail, JourneyRail } from '../components/ProjectRails'
 import { EdgeShapes } from '../components/RailShell'
 import { formatCompact, formatDate, formatNumber, POP_COLORS } from '../format'
@@ -71,16 +72,36 @@ export function ProjectPage() {
           {state.status === 'error' && (
             <div className="mt-10">
               <h1 className="text-4xl text-ink">{state.message}</h1>
-              <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+              <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
             </div>
           )}
           {project && <ProjectView project={project} cached={cached} />}
+          {project && <DeleteSection project={project} />}
         </main>
 
-        {/* 右栏：掌握度、今天的用量、下一步（屏幕宽 1280 以上才有） */}
+        {/* 右栏：掌握度、下一步（屏幕宽 1280 以上才有） */}
         <aside className="hidden xl:block">{project && showRight && <InfoRail project={project} />}</aside>
       </div>
     </div>
+  )
+}
+
+// 页面最下面：删除这个项目
+function DeleteSection({ project }: { project: ProjectDetail }) {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="mt-16 border-t border-line pt-6">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+      >
+        <TrashIcon />
+        删除这个项目
+      </button>
+      <DeleteProjectDialog project={project} open={open} onClose={() => setOpen(false)} onDeleted={() => void navigate('/')} />
+    </section>
   )
 }
 

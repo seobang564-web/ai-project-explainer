@@ -11,6 +11,8 @@ import {
   type FeaturesResponse,
   type FeatureSummary,
 } from '../api'
+import { CostConfirmDialog, CostLine } from '../components/CostEstimate'
+import { useCostGate, type CostGate } from '../costGate'
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { FeatureFrame } from '../components/FeatureFrame'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
@@ -28,6 +30,7 @@ type State =
 // 点一个功能进入它的链路页面。
 export function FeaturesPage() {
   const { id = '' } = useParams()
+  const cost = useCostGate(id, 'features')
   const location = useLocation()
   // 从项目详情页点"找出功能"进来时，自动开始
   const autoStart = (location.state as { autoStart?: boolean } | null)?.autoStart === true
@@ -94,7 +97,7 @@ export function FeaturesPage() {
       {state.status === 'error' && (
         <div className="mt-10">
           <h1 className="text-4xl text-ink">{state.message}</h1>
-          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+          <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
         </div>
       )}
       {state.status === 'ready' && (
@@ -114,7 +117,10 @@ export function FeaturesPage() {
           </header>
 
           {state.data.list === null && state.data.features.length === 0 && (
-            <StartCard onStart={start} starting={starting} error={startError} />
+            <>
+              <StartCard onStart={() => void cost.request(start)} starting={starting} error={startError} estimate={cost.estimate} />
+              <CostConfirmDialog gate={cost} what="功能列表" />
+            </>
           )}
           {state.data.list?.status === 'running' && <ListProgress stage={state.data.list.stage} />}
           {state.data.list?.status === 'failed' && (
@@ -159,7 +165,17 @@ export function FeaturesPage() {
   )
 }
 
-function StartCard({ onStart, starting, error }: { onStart: () => void; starting: boolean; error: string | null }) {
+function StartCard({
+  onStart,
+  starting,
+  error,
+  estimate,
+}: {
+  onStart: () => void
+  starting: boolean
+  error: string | null
+  estimate: CostGate['estimate']
+}) {
   return (
     <section className="mt-10 rounded-card bg-surface p-6 sm:p-8">
       <h2 className="text-2xl text-ink">先让 AI 找出这个项目的功能</h2>
@@ -171,6 +187,7 @@ function StartCard({ onStart, starting, error }: { onStart: () => void; starting
           {starting ? '正在开始…' : '找出功能'}
         </PrimaryButton>
       </div>
+      <CostLine estimate={estimate} />
       {error && (
         <p role="alert" className="mt-4 text-sm font-medium text-danger">
           {error}

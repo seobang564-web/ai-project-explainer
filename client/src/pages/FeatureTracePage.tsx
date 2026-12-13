@@ -10,6 +10,8 @@ import {
   type TraceStep,
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
+import { CostConfirmDialog, CostLine } from '../components/CostEstimate'
+import { useCostGate } from '../costGate'
 import { FeatureFrame } from '../components/FeatureFrame'
 import { CodeSnippet } from '../components/CodeSnippet'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
@@ -31,6 +33,12 @@ export function FeatureTracePage() {
   const location = useLocation()
   // 从功能列表点一个还没追踪过的功能进来时，自动开始
   const autoStart = (location.state as { autoStart?: boolean } | null)?.autoStart === true
+  const cost = useCostGate(id, 'trace')
+  // 自动开始时也要先看花费（特别大的项目会先弹窗确认）；用 ref 免得估算回来后重新加载一遍
+  const requestRef = useRef(cost.request)
+  useEffect(() => {
+    requestRef.current = cost.request
+  })
   const [state, setState] = useState<State>({ status: 'loading' })
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
@@ -54,7 +62,7 @@ export function FeatureTracePage() {
       .then(({ feature }) => {
         if (cancelled) return
         setState({ status: 'ready', feature })
-        if (autoStart && feature.status === 'idle') void start()
+        if (autoStart && feature.status === 'idle') void requestRef.current(start)
       })
       .catch((err: unknown) => {
         if (cancelled) return
@@ -93,7 +101,7 @@ export function FeatureTracePage() {
       {state.status === 'error' && (
         <div className="mt-10">
           <h1 className="text-4xl text-ink">{state.message}</h1>
-          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+          <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
         </div>
       )}
       {feature && (
@@ -117,10 +125,11 @@ export function FeatureTracePage() {
                 AI 会在代码里把这个功能从头走到尾，告诉你每一步在哪个文件的第几行、做了什么。大约需要半分钟到一两分钟，每个功能只追踪一次。
               </p>
               <div className="mt-6">
-                <PrimaryButton onClick={start} disabled={starting}>
+                <PrimaryButton onClick={() => void cost.request(start)} disabled={starting}>
                   {starting ? '正在开始…' : '开始追踪'}
                 </PrimaryButton>
               </div>
+              <CostLine estimate={cost.estimate} />
               {startError && (
                 <p role="alert" className="mt-4 text-sm font-medium text-danger">
                   {startError}
@@ -128,6 +137,7 @@ export function FeatureTracePage() {
               )}
             </section>
           )}
+          <CostConfirmDialog gate={cost} what="这条功能链路" />
           {feature.status === 'running' && <Tracing stage={feature.stage} />}
           {feature.status === 'failed' && (
             <FailedCard

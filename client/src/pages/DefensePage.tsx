@@ -17,6 +17,8 @@ import {
   type VerdictCounts,
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
+import { CostConfirmDialog, CostLine } from '../components/CostEstimate'
+import { useCostGate, type CostGate } from '../costGate'
 import { FeatureFrame } from '../components/FeatureFrame'
 import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
@@ -105,6 +107,7 @@ type LobbyState =
 export function DefensePage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const cost = useCostGate(id, 'defense')
   const [state, setState] = useState<LobbyState>({ status: 'loading' })
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
@@ -147,7 +150,7 @@ export function DefensePage() {
       {state.status === 'error' && (
         <div className="mt-10">
           <h1 className="text-4xl text-ink">{state.message}</h1>
-          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+          <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
         </div>
       )}
       {state.status === 'ready' && (
@@ -155,11 +158,14 @@ export function DefensePage() {
           projectId={id}
           projectName={state.projectName}
           sessions={state.sessions}
-          onStart={start}
+          // 接着上次那场不花新的准备费用，只有开新的一场才先看花费
+          onStart={(resume) => (resume ? void start() : void cost.request(start))}
           starting={starting}
           error={startError}
+          estimate={cost.estimate}
         />
       )}
+      <CostConfirmDialog gate={cost} what="一场答辩" />
     </PageShell>
   )
 }
@@ -177,13 +183,15 @@ function Lobby({
   onStart,
   starting,
   error,
+  estimate,
 }: {
   projectId: string
   projectName: string
   sessions: DefenseSummary[]
-  onStart: () => void
+  onStart: (resume: boolean) => void
   starting: boolean
   error: string | null
+  estimate: CostGate['estimate']
 }) {
   const reduce = useReducedMotion()
   const open = sessions.find((s) => s.status === 'active' || s.status === 'preparing' || s.status === 'failed')
@@ -211,10 +219,12 @@ function Lobby({
         }
         points={INTRO}
         button={open ? '继续这一场' : '开始答辩'}
-        onStart={onStart}
+        onStart={() => onStart(open !== undefined)}
         starting={starting}
         error={error}
-      />
+      >
+        {!open && <CostLine estimate={estimate} />}
+      </IntroCard>
 
       {sessions.length > 0 && (
         <section className="mt-12">
@@ -328,7 +338,7 @@ export function DefenseSessionPage() {
       {state.status === 'error' && (
         <div className="mt-10">
           <h1 className="text-4xl text-ink">{state.message}</h1>
-          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+          <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
         </div>
       )}
       {state.status === 'ready' && (

@@ -297,12 +297,12 @@ function cleanOverview(raw: OverviewContent, checker: RefChecker): OverviewConte
 // ---------- 路线 B：大项目先写文件摘要 ----------
 
 // 每批按估算装到 5 万。实测估算值比官方计数少两到四成，所以留足余量；发送前还会用官方计数再确认
-const BATCH_ESTIMATED_TOKENS = 50_000;
-const MAX_SUMMARY_BATCHES = 30; // 最多 30 批，超出的文件只告诉 AI 文件名
+export const BATCH_ESTIMATED_TOKENS = 50_000;
+export const MAX_SUMMARY_BATCHES = 30; // 最多 30 批，超出的文件只告诉 AI 文件名
 const SUMMARY_CONCURRENCY = 3; // 同时进行的请求数
 
 // 很大的数据文件对理解架构帮助不大，不值得花 token 去读
-const DATA_LANGUAGES = new Set(["JSON", "CSV", "文本", "XML", "YAML"]);
+export const DATA_LANGUAGES = new Set(["JSON", "CSV", "文本", "XML", "YAML"]);
 function isBulkData(file: LoadedFile): boolean {
   return DATA_LANGUAGES.has(file.language) && file.tokenEstimate > 4000;
 }

@@ -13,6 +13,8 @@ import {
   type QuizResponse,
   type QuizRound,
 } from '../api'
+import { CostConfirmDialog, CostLine } from '../components/CostEstimate'
+import { useCostGate, type CostGate } from '../costGate'
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { FeatureFrame } from '../components/FeatureFrame'
 import { CodeSnippet } from '../components/CodeSnippet'
@@ -51,6 +53,7 @@ type State =
 // 针对代码出题：AI 指着你自己的代码出选择题。选完马上知道对错，并能跳回那段代码的讲解。
 export function QuizPage() {
   const { id = '' } = useParams()
+  const cost = useCostGate(id, 'quiz')
   const location = useLocation()
   // 从项目详情页点"出第一组题"进来时，自动开始
   const autoStart = (location.state as { autoStart?: boolean } | null)?.autoStart === true
@@ -140,7 +143,7 @@ export function QuizPage() {
       {state.status === 'error' && (
         <div className="mt-10">
           <h1 className="text-4xl text-ink">{state.message}</h1>
-          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+          <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
         </div>
       )}
       {state.status === 'ready' && data && (
@@ -174,7 +177,12 @@ export function QuizPage() {
             </div>
           </header>
 
-          {rounds.length === 0 && <StartCard onStart={start} starting={starting} error={startError} />}
+          {rounds.length === 0 && (
+            <>
+              <StartCard onStart={() => void cost.request(start)} starting={starting} error={startError} estimate={cost.estimate} />
+              <CostConfirmDialog gate={cost} what="这组题" />
+            </>
+          )}
 
           {rounds.length > 0 && current && (
             <>
@@ -214,7 +222,17 @@ const INTRO: IntroPoint[] = [
   { icon: 'check', title: '选完马上讲', text: '告诉你为什么，还能跳回那段代码的讲解。' },
 ]
 
-function StartCard({ onStart, starting, error }: { onStart: () => void; starting: boolean; error: string | null }) {
+function StartCard({
+  onStart,
+  starting,
+  error,
+  estimate,
+}: {
+  onStart: () => void
+  starting: boolean
+  error: string | null
+  estimate: CostGate['estimate']
+}) {
   return (
     <IntroCard
       tint="bg-pop-yellow/22"
@@ -225,7 +243,9 @@ function StartCard({ onStart, starting, error }: { onStart: () => void; starting
       onStart={onStart}
       starting={starting}
       error={error}
-    />
+    >
+      <CostLine estimate={estimate} />
+    </IntroCard>
   )
 }
 

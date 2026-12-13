@@ -56,3 +56,19 @@ export async function testCurrentApiKey(): Promise<void> {
   const problem = await checkApiKey(current.key);
   if (problem) throw new SettingsError(400, problem);
 }
+
+// 累计花了多少钱（从开始记录那天算起），以及这个月花了多少（按这台电脑的时间算月份）
+export async function spendingSummary() {
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const [all, month] = await Promise.all([
+    prisma.aiCall.aggregate({ _sum: { costMicros: true }, _count: true, _min: { createdAt: true } }),
+    prisma.aiCall.aggregate({ _sum: { costMicros: true }, where: { createdAt: { gte: monthStart } } }),
+  ]);
+  return {
+    totalUsd: (all._sum.costMicros ?? 0) / 1_000_000,
+    monthUsd: (month._sum.costMicros ?? 0) / 1_000_000,
+    calls: all._count,
+    since: all._min.createdAt?.toISOString() ?? null, // 第一笔记录的时间；还没花过钱时为空
+  };
+}

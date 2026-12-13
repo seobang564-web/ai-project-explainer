@@ -10,6 +10,8 @@ import {
   type ConceptCategory,
   type ConceptList,
 } from '../api'
+import { CostConfirmDialog, CostLine } from '../components/CostEstimate'
+import { useCostGate, type CostGate } from '../costGate'
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { FeatureFrame } from '../components/FeatureFrame'
 import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
@@ -50,6 +52,7 @@ type State =
 // 概念清单页面：这个项目涉及哪些知识点，每个知识点是什么、在项目里怎么用、出现在代码的哪里。
 export function ConceptsPage() {
   const { id = '' } = useParams()
+  const cost = useCostGate(id, 'concepts')
   const location = useLocation()
   // 从项目详情页点"生成概念清单"进来时，自动开始
   const autoStart = (location.state as { autoStart?: boolean } | null)?.autoStart === true
@@ -114,7 +117,7 @@ export function ConceptsPage() {
       {state.status === 'error' && (
         <div className="mt-10">
           <h1 className="text-4xl text-ink">{state.message}</h1>
-          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+          <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
         </div>
       )}
       {state.status === 'ready' && (
@@ -144,7 +147,12 @@ export function ConceptsPage() {
             </div>
           </header>
 
-          {list === null && <StartCard onStart={start} starting={starting} error={startError} />}
+          {list === null && (
+            <>
+              <StartCard onStart={() => void cost.request(start)} starting={starting} error={startError} estimate={cost.estimate} />
+              <CostConfirmDialog gate={cost} what="概念清单" />
+            </>
+          )}
           {list?.status === 'running' && <Generating stage={list.stage} />}
           {list?.status === 'failed' && (
             <div className="max-w-3xl">
@@ -164,7 +172,17 @@ const INTRO: IntroPoint[] = [
   { icon: 'magnifier', title: '在代码的哪里', text: '点一下就跳到对应的那几行。' },
 ]
 
-function StartCard({ onStart, starting, error }: { onStart: () => void; starting: boolean; error: string | null }) {
+function StartCard({
+  onStart,
+  starting,
+  error,
+  estimate,
+}: {
+  onStart: () => void
+  starting: boolean
+  error: string | null
+  estimate: CostGate['estimate']
+}) {
   return (
     <IntroCard
       tint="bg-pop-purple/14"
@@ -175,7 +193,9 @@ function StartCard({ onStart, starting, error }: { onStart: () => void; starting
       onStart={onStart}
       starting={starting}
       error={error}
-    />
+    >
+      <CostLine estimate={estimate} />
+    </IntroCard>
   )
 }
 

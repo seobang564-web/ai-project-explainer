@@ -12,6 +12,8 @@ import {
   type OverviewFlow,
   type OverviewModule,
 } from '../api'
+import { CostConfirmDialog, CostLine } from '../components/CostEstimate'
+import { useCostGate, type CostGate } from '../costGate'
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { FeatureFrame } from '../components/FeatureFrame'
 import { FailedCard, PrimaryButton, ProgressSteps, type ProgressStep } from '../components/GenerationCards'
@@ -31,6 +33,7 @@ type State =
 // 生成需要一两分钟，所以页面每 2 秒问一次后端"好了没有"；结果存在数据库里，下次打开直接显示。
 export function OverviewPage() {
   const { id = '' } = useParams()
+  const cost = useCostGate(id, 'overview')
   const location = useLocation()
   // 从项目详情页点"生成全景图"进来时，自动开始生成
   const autoStart = (location.state as { autoStart?: boolean } | null)?.autoStart === true
@@ -96,7 +99,7 @@ export function OverviewPage() {
       {state.status === 'error' && (
         <div className="mt-10">
           <h1 className="text-4xl text-ink">{state.message}</h1>
-          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+          <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
         </div>
       )}
       {state.status === 'ready' && (
@@ -112,7 +115,12 @@ export function OverviewPage() {
             />
           </header>
 
-          {state.overview === null && <StartCard onStart={start} starting={starting} error={startError} />}
+          {state.overview === null && (
+            <>
+              <StartCard onStart={() => void cost.request(start)} starting={starting} error={startError} estimate={cost.estimate} />
+              <CostConfirmDialog gate={cost} what="全景图" />
+            </>
+          )}
           {state.overview?.status === 'running' && <Generating stage={state.overview.stage} />}
           {state.overview?.status === 'failed' && (
             <FailedCard message={state.overview.error} onRetry={start} starting={starting} error={startError} />
@@ -164,7 +172,17 @@ function RefChips({ refs, onSurface = false }: { refs: CodeRef[]; onSurface?: bo
 
 // ---------- 还没生成 / 生成中 / 失败 ----------
 
-function StartCard({ onStart, starting, error }: { onStart: () => void; starting: boolean; error: string | null }) {
+function StartCard({
+  onStart,
+  starting,
+  error,
+  estimate,
+}: {
+  onStart: () => void
+  starting: boolean
+  error: string | null
+  estimate: CostGate['estimate']
+}) {
   return (
     <section className="mt-10 rounded-card bg-surface p-6 sm:p-8">
       <h2 className="text-2xl text-ink">让 AI 画一张全景图</h2>
@@ -176,6 +194,7 @@ function StartCard({ onStart, starting, error }: { onStart: () => void; starting
           {starting ? '正在开始…' : '生成全景图'}
         </PrimaryButton>
       </div>
+      <CostLine estimate={estimate} />
       {error && (
         <p role="alert" className="mt-4 text-sm font-medium text-danger">
           {error}

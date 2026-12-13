@@ -7,6 +7,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
+import { prisma } from "./prisma";
+import { costUsd } from "./pricing";
 
 // 模型分工（见 README 第 2 节）
 export const MODELS = {
@@ -127,16 +129,25 @@ export async function askJson<Schema extends z.ZodType>(
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
   });
-  // 记下模型为什么停下来。输出被截断时 JSON 不完整，SDK 在 finalMessage() 里解析会直接抛错，
-  // 那时已经拿不到 message 了，所以要在这里提前记下来，才能告诉用户真正的原因
+  // 记下模型为什么停下来，以及用了多少 token。输出被截断时 JSON 不完整，SDK 在 finalMessage() 里解析会直接抛错，
+  // 那时已经拿不到 message 了，所以要在这里提前记下来，才能告诉用户真正的原因，也才能把这次的花费记上
   let stopReason: string | null = null;
+  const billed = { model, inputTokens: 0, outputTokens: 0 };
   stream.on("streamEvent", (event) => {
-    if (event.type === "message_delta") stopReason = event.delta.stop_reason;
+    if (event.type === "message_start") {
+      billed.model = event.message.model;
+      billed.inputTokens = event.message.usage.input_tokens;
+    }
+    if (event.type === "message_delta") {
+      stopReason = event.delta.stop_reason;
+      billed.outputTokens = event.usage.output_tokens;
+    }
   });
   let message;
   try {
     message = await stream.finalMessage();
   } catch (err) {
+    await recordCall(billed); // 回答出了问题也已经花了钱，照样记上
     if (stopReason === "max_tokens") throw new AiError("AI 的回答太长被截断了，请重试");
     if (stopReason === "refusal") throw new AiError("AI 拒绝分析这份代码，可以换一个项目试试");
     if (err instanceof Error && err.message.startsWith("Failed to parse structured output")) {
@@ -148,6 +159,7 @@ export async function askJson<Schema extends z.ZodType>(
     inputTokens: message.usage.input_tokens,
     outputTokens: message.usage.output_tokens,
   };
+  await recordCall({ model: message.model, ...usage });
 
   if (message.stop_reason === "refusal") {
     throw new AiError("AI 拒绝分析这份代码，可以换一个项目试试");
@@ -159,6 +171,18 @@ export async function askJson<Schema extends z.ZodType>(
     throw new AiError("AI 返回的内容格式不对，请重试");
   }
   return { data: message.parsed_output as z.infer<Schema>, usage, requestTokens };
+}
+
+// 记一笔花费（"设置"里显示累计花了多少）。记账失败不影响生成本身
+async function recordCall(call: { model: string; inputTokens: number; outputTokens: number }): Promise<void> {
+  if (call.inputTokens === 0 && call.outputTokens === 0) return; // 请求没真正发出去，没有花钱
+  try {
+    await prisma.aiCall.create({
+      data: { ...call, costMicros: Math.round(costUsd(call.model, call.inputTokens, call.outputTokens) * 1_000_000) },
+    });
+  } catch (err) {
+    console.error("记录花费失败", err);
+  }
 }
 
 // 把 SDK 抛出的错误翻译成可以给用户看的一句话。详细原因只写在服务器日志里。

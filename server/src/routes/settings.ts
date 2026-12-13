@@ -1,12 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
-import { apiKeyStatus, clearApiKey, saveApiKey, SettingsError, testCurrentApiKey } from "../services/settings";
+import { apiKeyStatus, clearApiKey, saveApiKey, SettingsError, spendingSummary, testCurrentApiKey } from "../services/settings";
 
 export const settingsRouter = Router();
 
-// 现在的设置：有没有 API key、从哪来、末四位
-settingsRouter.get("/", (_req, res) => {
-  res.json({ apiKey: apiKeyStatus() });
+// 现在的设置：有没有 API key、从哪来、末四位；以及累计花了多少钱
+settingsRouter.get("/", async (_req, res) => {
+  res.json({ apiKey: apiKeyStatus(), spending: await spendingSummary() });
 });
 
 const keySchema = z.object({ key: z.string().max(1000) });

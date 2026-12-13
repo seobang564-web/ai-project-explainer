@@ -179,3 +179,35 @@ export async function getProject(id: string) {
     files: row.files,
   };
 }
+
+// 删除一个项目，以及它的文件、讲解、答题、答辩、任务、掌握度等所有记录（数据库里都设了级联删除）。
+// 花费记录（AiCall）不跟项目关联，会留下来，累计花费不会因为删项目而变少。
+// 还有内容正在生成时不让删：生成任务写到一半发现项目没了会出错。
+export type DeleteResult = "deleted" | "not_found" | "busy";
+
+export async function deleteProject(id: string): Promise<DeleteResult> {
+  const project = await prisma.project.findUnique({
+    where: { id },
+    select: {
+      overview: { select: { status: true } },
+      featureList: { select: { status: true } },
+      fileGuide: { select: { status: true } },
+      conceptList: { select: { status: true } },
+      masteryMap: { select: { status: true } },
+      _count: {
+        select: {
+          features: { where: { status: "running" } },
+          quizRounds: { where: { status: "running" } },
+          taskRounds: { where: { status: "running" } },
+          defenses: { where: { status: "preparing" } },
+        },
+      },
+    },
+  });
+  if (!project) return "not_found";
+  const singles = [project.overview, project.featureList, project.fileGuide, project.conceptList, project.masteryMap];
+  const counts = Object.values(project._count);
+  if (singles.some((row) => row?.status === "running") || counts.some((n) => n > 0)) return "busy";
+  await prisma.project.delete({ where: { id } });
+  return "deleted";
+}

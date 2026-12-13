@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from 'motion/react'
 import { listProjects, type ImportResponse, type ProjectSummary } from '../api'
 import { openDialog, useApiKeyStatus } from '../appState'
 import { AnimatedTitle } from '../components/AnimatedTitle'
+import { DeleteProjectDialog, TrashIcon } from '../components/DeleteProjectDialog'
 import { AppHeader } from '../components/AppHeader'
 import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
 import { ImportCard } from '../components/ImportCard'
@@ -36,6 +37,7 @@ export function HomePage() {
   const reduce = useReducedMotion()
   const navigate = useNavigate()
   const [list, setList] = useState<ListState>({ status: 'loading' })
+  const [toDelete, setToDelete] = useState<ProjectSummary | null>(null)
   const apiKey = useApiKeyStatus()
 
   useEffect(() => {
@@ -140,16 +142,39 @@ export function HomePage() {
               {projects.map((p, i) => (
                 <motion.li
                   key={p.id}
+                  className="relative"
                   initial={reduce ? false : { opacity: 0, y: 24, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   whileHover={reduce ? undefined : { y: -6 }}
                   transition={{ type: 'spring', stiffness: 300, damping: 20, delay: reduce ? 0 : Math.min(i, 8) * 0.06 }}
                 >
                   <ProjectCard project={p} tint={CARD_TINTS[i % CARD_TINTS.length]!} />
+                  {/* 卡片整个是一个链接，按钮不能放在链接里面，所以叠在卡片右上角 */}
+                  <button
+                    type="button"
+                    onClick={() => setToDelete(p)}
+                    aria-label={`删除 ${p.name}`}
+                    title="删除这个项目"
+                    className="absolute top-4 right-4 flex size-9 items-center justify-center rounded-full text-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                  >
+                    <TrashIcon />
+                  </button>
                 </motion.li>
               ))}
             </ul>
           </section>
+        )}
+        {toDelete && (
+          <DeleteProjectDialog
+            project={toDelete}
+            open
+            onClose={() => setToDelete(null)}
+            onDeleted={() => {
+              const id = toDelete.id
+              setToDelete(null)
+              setList((l) => (l.status === 'ready' ? { ...l, projects: l.projects.filter((x) => x.id !== id) } : l))
+            }}
+          />
         )}
 
         {empty && (
@@ -205,7 +230,7 @@ function ProjectCard({ project, tint }: { project: ProjectSummary; tint: string 
             {ICONS.folder}
           </span>
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 pr-8">
           <h3 className="truncate text-xl text-ink" title={project.name}>
             {project.name}
           </h3>

@@ -19,6 +19,8 @@ import {
   type TaskVerdict,
 } from '../api'
 import { AnimatedTitle } from '../components/AnimatedTitle'
+import { CostConfirmDialog, CostLine } from '../components/CostEstimate'
+import { useCostGate } from '../costGate'
 import { FeatureFrame } from '../components/FeatureFrame'
 import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
 import { FailedCard, PrimaryButton, ProgressSteps } from '../components/GenerationCards'
@@ -71,6 +73,7 @@ export function TasksPage() {
   const location = useLocation()
   // 从项目详情页点"布置第一组任务"进来时，自动开始
   const autoStart = (location.state as { autoStart?: boolean } | null)?.autoStart === true
+  const cost = useCostGate(id, 'tasks')
   const [state, setState] = useState<ListState>({ status: 'loading' })
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
@@ -136,7 +139,7 @@ export function TasksPage() {
       {state.status === 'error' && (
         <div className="mt-10">
           <h1 className="text-4xl text-ink">{state.message}</h1>
-          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+          <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
         </div>
       )}
       {state.status === 'ready' && data && (
@@ -170,11 +173,14 @@ export function TasksPage() {
               text="一次布置 3 个，大约需要一分钟。每个任务只要改一小段代码。"
               points={INTRO}
               button="布置第一组任务"
-              onStart={start}
+              onStart={() => void cost.request(start)}
               starting={starting}
               error={startError}
-            />
+            >
+              <CostLine estimate={cost.estimate} />
+            </IntroCard>
           )}
+          <CostConfirmDialog gate={cost} what="这组任务" />
 
           {rounds.map((round) => (
             <RoundSection key={round.id} projectId={id} round={round} onRetry={start} starting={starting} />
@@ -184,7 +190,7 @@ export function TasksPage() {
             <div className="mt-10 flex flex-wrap items-center gap-4">
               <motion.button
                 type="button"
-                onClick={start}
+                onClick={() => void cost.request(start)}
                 disabled={starting}
                 whileHover={reduce || starting ? undefined : { y: -2 }}
                 whileTap={reduce || starting ? undefined : { scale: 0.94 }}
@@ -345,7 +351,7 @@ export function TaskPage() {
       {state.status === 'error' && (
         <div className="mt-10">
           <h1 className="text-4xl text-ink">{state.message}</h1>
-          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+          <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
         </div>
       )}
       {state.status === 'ready' && (

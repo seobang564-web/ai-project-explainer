@@ -14,6 +14,8 @@ import {
   type FileGuide,
   type GuideFile,
 } from '../api'
+import { CostConfirmDialog, CostLine } from '../components/CostEstimate'
+import { useCostGate, type CostGate } from '../costGate'
 import { AnimatedTitle } from '../components/AnimatedTitle'
 import { FeatureFrame } from '../components/FeatureFrame'
 import { CodeViewer, type LineRange } from '../components/CodeViewer'
@@ -48,6 +50,7 @@ type State =
 // 点一个文件，右边显示它是干嘛的、和哪些文件有联系、完整的代码，还可以选中几行向 AI 提问。
 export function FilesPage() {
   const { id = '', fileId } = useParams()
+  const cost = useCostGate(id, 'guide')
   const location = useLocation()
   const navigate = useNavigate()
   // 从项目详情页点"生成文件讲解"进来时，自动开始生成
@@ -118,7 +121,7 @@ export function FilesPage() {
       {state.status === 'error' && (
         <div className="mt-10">
           <h1 className="text-4xl text-ink">{state.message}</h1>
-          <p className="mt-3 text-muted">它可能已经不存在，或者不属于当前账号。</p>
+          <p className="mt-3 text-muted">它可能已经被删除了。可以回到首页，看看现在有哪些项目。</p>
         </div>
       )}
       {state.status === 'ready' && (
@@ -138,7 +141,12 @@ export function FilesPage() {
             </div>
           </header>
 
-          {guide === null && <StartCard onStart={start} starting={starting} error={startError} />}
+          {guide === null && (
+            <>
+              <StartCard onStart={() => void cost.request(start)} starting={starting} error={startError} estimate={cost.estimate} />
+              <CostConfirmDialog gate={cost} what="文件讲解" />
+            </>
+          )}
           {guide?.status === 'running' && <Generating stage={guide.stage} />}
           {guide?.status === 'failed' && (
             <div className="max-w-3xl">
@@ -154,7 +162,17 @@ export function FilesPage() {
 
 // ---------- 还没生成 / 生成中 ----------
 
-function StartCard({ onStart, starting, error }: { onStart: () => void; starting: boolean; error: string | null }) {
+function StartCard({
+  onStart,
+  starting,
+  error,
+  estimate,
+}: {
+  onStart: () => void
+  starting: boolean
+  error: string | null
+  estimate: CostGate['estimate']
+}) {
   const reduce = useReducedMotion()
   return (
     <section className="mt-10 max-w-3xl rounded-card bg-pop-green/14 p-6 sm:p-8">
@@ -182,6 +200,7 @@ function StartCard({ onStart, starting, error }: { onStart: () => void; starting
           {starting ? '正在开始…' : '生成文件讲解'}
         </PrimaryButton>
       </div>
+      <CostLine estimate={estimate} />
       {error && (
         <p role="alert" className="mt-4 text-sm font-medium text-danger">
           {error}

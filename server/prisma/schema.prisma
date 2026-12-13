@@ -11,6 +11,19 @@ datasource db {
 
 // 本机的设置，一行一项。目前只有一项：使用者在"设置"里填的 Claude API key（key = "anthropicApiKey"）。
 // 这张表只有后端读，值不会原样返回给前端。
+// 每一次调用 Claude 的用量和花费，"设置"里显示累计花了多少钱。
+// 故意不关联项目：删掉项目之后，花过的钱照样算在累计里。
+model AiCall {
+  id           String   @id @default(cuid())
+  createdAt    DateTime @default(now())
+  model        String // 实际回答的模型
+  inputTokens  Int
+  outputTokens Int // 包括模型思考用掉的 token（同样按输出计费）
+  costMicros   Int // 按当时的官方价格算出的费用，单位是百万分之一美元
+
+  @@index([createdAt])
+}
+
 model Setting {
   key       String   @id
   value     String

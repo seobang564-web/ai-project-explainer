@@ -36,47 +36,28 @@
 
 ### 需要准备
 
-- [Node.js](https://nodejs.org/) 24 或更新的版本（`node -v` 可以查看）
+- [Node.js](https://nodejs.org/) 22.12 或更新的版本，推荐 24（`node -v` 可以查看）
 - 一个 Claude API key，在 [Claude 控制台](https://platform.claude.com/) 创建。可以先启动，之后在页面里再填
 
-### 安装
+### 安装（只需要一次）
 
 ```bash
 git clone https://github.com/seobang564-web/ai-project-explainer.git
 cd ai-project-explainer
+npm run setup
 ```
 
-后端（第一次需要建数据库）：
-
-```bash
-cd server
-npm install
-npx prisma migrate deploy   # 创建本机的数据库文件 server/dev.db
-npx prisma generate         # 生成数据库访问代码
-```
-
-前端：
-
-```bash
-cd client
-npm install
-```
+`npm run setup` 会装好前后端的依赖、在本机建好数据库 `server/dev.db`、打包好页面，第一次大约一两分钟。
 
 ### 启动
 
-需要开两个终端，两个都要一直开着。
-
 ```bash
-cd server
-npm run dev    # 后端，http://localhost:3001
+npm start
 ```
 
-```bash
-cd client
-npm run dev    # 前端，http://localhost:5173
-```
+看到"已经启动好了"之后，用浏览器打开 <http://localhost:3001>。这个终端要一直开着，用完按 `Ctrl+C` 停止。
 
-然后用浏览器打开 <http://localhost:5173>。
+如果提示端口 3001 被占用，可以换一个端口：macOS / Linux 用 `PORT=3005 npm start`，Windows PowerShell 用 `$env:PORT=3005; npm start`，然后打开对应的地址。
 
 ### 第一次打开
 
@@ -91,11 +72,28 @@ API key 有两种填法，任选一种：
 
 ### 以后更新
 
-拉取新代码之后，在 `server/` 里重新运行一次：
+```bash
+git pull
+npm run setup
+```
+
+数据库会自动升级，之前导入的项目和学习记录都会保留。
+
+### 想改代码（开发模式）
+
+开发时前后端分开跑，改了代码会自动刷新。开两个终端：
 
 ```bash
-npm install && npx prisma migrate deploy && npx prisma generate
+cd server
+npm run dev    # 后端，http://localhost:3001
 ```
+
+```bash
+cd client
+npm run dev    # 前端，http://localhost:5173
+```
+
+然后打开 <http://localhost:5173>。提交前可以跑一下检查：两边都有 `npm run typecheck`，前端另有 `npm run lint`。
 
 ---
 
@@ -105,10 +103,12 @@ npm install && npx prisma migrate deploy && npx prisma generate
 | --- | --- |
 | 导入的项目、生成的讲解、答题和答辩记录 | `server/dev.db`（SQLite 文件） |
 | 在"设置"里填的 API key | 同一个文件里，只有后端会读，页面上只显示末四位 |
+| 每次调用 Claude 花了多少钱 | 同一个文件里（删除项目时不会删掉） |
 | 新手引导看没看过 | 浏览器的本地存储 |
 
+- 不想要某个项目了：在首页项目卡片右上角，或者项目页最下面点"删除"。会把它的讲解、答题、答辩记录一起删掉，不能恢复。
 - 想备份：复制 `server/dev.db`。
-- 想清空重来：停掉后端，删掉 `server/dev.db`，再运行 `npx prisma migrate deploy`。
+- 想全部清空重来：停掉程序，删掉 `server/dev.db`，再运行 `npm run setup`。
 - `dev.db` 和 `.env` 都不会被提交到 git。
 
 ### 哪些内容会离开你的电脑
@@ -122,11 +122,15 @@ npm install && npx prisma migrate deploy && npx prisma generate
 
 ### 关于费用和大项目
 
-这个工具本身不收费，也不限制项目大小。但每次生成都会调用 Claude，按用量计费：
+这个工具本身不收费，也不限制项目大小。但每次生成都会调用 Claude，按用量算在你自己的 API key 上：
 
-- 项目越大，生成越慢，花的 API 费用越多。第一次建议先用一个小项目试试。
-- 每个环节生成一次就存下来了，以后再打开不会重新生成，也不再花钱。
+- **生成之前会告诉你大概花多少**：每个"生成"按钮下面都写着预计花费和最多花费。特别大的项目点了之后还会再确认一次。
+- **花了多少能随时查**：右上角"设置"里有这个月和累计的花费（按官方价格估算，实际以 Claude 控制台的账单为准）。
+- **大概的量级**（按我们自己项目的实际用量）：几十个文件的课程项目，生成一次全景图大约 $0.10 到 $0.40；一场答辩大约 $0.10 到 $0.50；出一组题、布置一组任务不到 $0.02。几百万 token 的特别大的项目，一次全景图大约 $0.40 到 $1。
+- 每个环节生成一次就存下来了，以后再打开不会重新生成，也不再花钱。大项目写好的文件摘要，各个功能会共用。
 - 很大的项目会自动拆成多次请求（每次不超过 10 万 token）。特别大的项目里，排在后面的一部分文件 AI 只会看到文件名，页面上会写明有几个。
+
+![生成前的预计花费](docs/screenshots/cost-estimate.jpg)
 
 模型分工：`claude-haiku-5-5` 负责量大的活（文件摘要、概念清单、出题），`claude-sonnet-5-5` 负责需要跨文件推理的活（全景图、功能追踪、答辩、检查任务）。
 
@@ -151,6 +155,9 @@ npm install && npx prisma migrate deploy && npx prisma generate
 
 ```
 ├── README.md              本文件
+├── LICENSE                MIT 许可证
+├── package.json           npm run setup / npm start 的入口
+├── scripts/               安装和启动脚本
 ├── docs/
 │   ├── progress.md        开发进度：每一步做了什么、怎么测的
 │   └── requirements.md    最初的需求文档（留作记录）
@@ -167,4 +174,8 @@ npm install && npx prisma migrate deploy && npx prisma generate
         └── lib/anthropic.ts   调用 Claude 的唯一入口
 ```
 
-开发时常用的命令（`client/` 和 `server/` 里都有）：`npm run typecheck`，前端另有 `npm run lint` 和 `npm run build`。
+---
+
+## 许可证
+
+[MIT](LICENSE)。可以免费使用、修改和分发，包括商用，只需要保留许可证里的版权声明。

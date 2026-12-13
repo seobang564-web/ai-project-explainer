@@ -36,8 +36,16 @@ export interface ApiKeyStatus {
   hint: string | null // 末四位
 }
 
+// 累计花了多少钱（每次调用 Claude 后端都会记一笔）
+export interface Spending {
+  totalUsd: number
+  monthUsd: number
+  calls: number
+  since: string | null // 第一笔记录的时间；还没花过钱时为空
+}
+
 export function getSettings() {
-  return api<{ apiKey: ApiKeyStatus }>('/settings')
+  return api<{ apiKey: ApiKeyStatus; spending: Spending }>('/settings')
 }
 
 // 保存 key。后端会先检测它能不能用，不能用时抛出带原因的错误
@@ -158,6 +166,28 @@ export function uploadProjectZip(file: File) {
   const body = new FormData()
   body.append('file', file)
   return api<ImportResponse>('/projects/upload', { method: 'POST', body })
+}
+
+// 删除项目和它的所有讲解、答题、答辩记录，不能恢复
+export function deleteProject(id: string) {
+  return api<Record<string, never>>(`/projects/${id}`, { method: 'DELETE' })
+}
+
+// ---------- 生成前估算花费 ----------
+
+export type EstimateKind = 'overview' | 'guide' | 'features' | 'trace' | 'concepts' | 'quiz' | 'defense' | 'tasks' | 'mastery'
+
+export interface Estimate {
+  kind: EstimateKind
+  typicalUsd: number // 大约
+  highUsd: number // 最多
+  inputTokens: number // 大约要发给 AI 读多少 token
+  summaryBatches: number // 要先分几批写文件摘要
+  needsConfirm: boolean // 比较贵，点按钮后要再确认一次
+}
+
+export function getEstimate(projectId: string, kind: EstimateKind) {
+  return api<{ estimate: Estimate }>(`/projects/${projectId}/estimate?kind=${kind}`)
 }
 
 export function importProjectFromGithub(url: string) {

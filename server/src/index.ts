@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
 import multer from "multer";
@@ -31,6 +32,18 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/projects", projectsRouter);
 app.use("/api/settings", settingsRouter);
+
+// 用 npm start（根目录）启动时，页面也由这个服务器提供，只需要一个端口；
+// 开发时（npm run dev）页面由 Vite 在 5173 端口提供，这里不管
+const SERVE_CLIENT = process.env.SERVE_CLIENT === "1";
+if (SERVE_CLIENT) {
+  const dist = fileURLToPath(new URL("../../client/dist/", import.meta.url));
+  app.use(express.static(dist));
+  // 前端是单页应用：/projects/xxx 这类地址都返回同一个 index.html，由前端自己决定显示哪一页
+  app.get(/^\/(?!api\/).*/, (_req, res) => {
+    res.sendFile("index.html", { root: dist });
+  });
+}
 
 // 统一错误处理：不把内部错误细节暴露给前端
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -65,6 +78,18 @@ await markInterruptedTasks();
 await markInterruptedMastery();
 await loadSavedApiKey(); // 上次在"设置"里填的 API key
 
-app.listen(PORT, HOST, () => {
-  console.log(`Server listening on http://localhost:${PORT}`);
+const server = app.listen(PORT, HOST, () => {
+  if (SERVE_CLIENT) {
+    console.log(`\n  已经启动好了，用浏览器打开 http://localhost:${PORT}\n  （要停止，在这个终端里按 Ctrl+C）\n`);
+  } else {
+    console.log(`Server listening on http://localhost:${PORT}`);
+  }
+});
+server.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code === "EADDRINUSE") {
+    console.error(`\n  端口 ${PORT} 已经被占用了。可能已经有一个在运行（看看别的终端窗口），或者别的程序占了这个端口。`);
+    console.error(`  可以换一个端口启动，比如：PORT=3005 npm start\n`);
+    process.exit(1);
+  }
+  throw err;
 });

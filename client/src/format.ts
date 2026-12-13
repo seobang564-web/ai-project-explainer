@@ -21,6 +21,12 @@ export function formatDate(iso: string): string {
   return d.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
+// 美元金额：不到一美分时说"不到 $0.01"
+export function formatUsd(usd: number): string {
+  if (usd < 0.01) return '不到 $0.01'
+  return `$${usd.toFixed(2)}`
+}
+
 // 图解里轮流使用的点缀色
 export const POP_COLORS = [
   'var(--color-pop-blue)',

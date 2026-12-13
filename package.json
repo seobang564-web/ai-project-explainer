@@ -1,0 +1,14 @@
+{
+  "name": "ai-project-explainer",
+  "private": true,
+  "description": "在自己电脑上运行的 AI 项目讲解工具：读懂你用 AI 做出来的项目",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "start": "node scripts/start.mjs"
+  }
+}
