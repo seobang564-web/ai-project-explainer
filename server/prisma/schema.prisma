@@ -7,14 +7,30 @@ datasource db {
   provider = "sqlite"
 }
 
-// 这是在自己电脑上运行的工具：没有用户、没有登录，所有数据都存在本机的这个 SQLite 文件里。
+// 这份代码有两种运行方式（见 src/lib/mode.ts）：
+//   - 本机模式（默认）：在自己电脑上运行，不用登录。所有数据都算在一个固定的"本机用户"（id = "local"）名下。
+//   - 登录模式（REQUIRE_LOGIN=1，放到公网上时用）：每个人注册登录，只能看到自己的项目，用自己的 API key。
+// 两种模式用的是同一套表：每个项目、每项设置、每笔花费都属于某一个用户。
 
-// 本机的设置，一行一项。目前只有一项：使用者在"设置"里填的 Claude API key（key = "anthropicApiKey"）。
-// 这张表只有后端读，值不会原样返回给前端。
-// 每一次调用 Claude 的用量和花费，"设置"里显示累计花了多少钱。
+// 一个账号。本机模式下只有一行：id 为 "local" 的本机用户（它没有密码，不能用来登录）。
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String // bcrypt 哈希，不存明文密码
+  tokenVersion Int       @default(0) // 改密码时加 1，之前发出去的登录凭证全部失效
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  projects     Project[]
+  settings     Setting[]
+  aiCalls      AiCall[]
+}
+
+// 每一次调用 AI 的用量和花费，"设置"里显示累计花了多少钱。
 // 故意不关联项目：删掉项目之后，花过的钱照样算在累计里。
 model AiCall {
   id           String   @id @default(cuid())
+  userId       String // 谁的 key 花的钱
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt    DateTime @default(now())
   provider     String   @default("anthropic") // 哪家 AI 服务（见 lib/providers.ts）
   model        String // 实际回答的模型
@@ -23,22 +39,30 @@ model AiCall {
   costMicros   Int // 按当时的价格算出的费用，单位是百万分之一美元
   priced       Boolean  @default(true) // false：这家服务没填价格，费用记为 0
 
-  @@index([createdAt])
+  @@index([userId, createdAt])
 }
 
+// 每个用户自己的设置，一行一项：Claude 的 API key（key = "anthropicApiKey"）、用哪家 AI 以及别家的 key（key = "aiProvider"）。
+// 这张表只有后端读，值不会原样返回给前端。登录模式下值是加密后保存的（见 src/lib/secretBox.ts）。
 model Setting {
-  key       String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key       String
   value     String
   updatedAt DateTime @updatedAt
+
+  @@id([userId, key])
 }
 
 // 一个导入的项目。解析结果（技术栈、依赖、统计）直接存在这里，后续功能复用，不重复解析。
 model Project {
   id           String        @id @default(cuid())
+  userId       String // 属于哪个用户；别人看不到、也打不开
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   name         String
   source       String // "zip" 或 "github"
   sourceUrl    String? // GitHub 链接；zip 上传时为空
-  contentHash  String        @unique // 所有保留文件的路径 + 内容的 SHA-256。重复导入同一份代码时，直接返回已有项目
+  contentHash  String // 所有保留文件的路径 + 内容的 SHA-256。同一个用户重复导入同一份代码时，直接返回已有项目
   techStack    String // JSON：{ languages: [...], technologies: [...] }
   dependencies String // JSON：[{ name, version, kind, ecosystem, manifest, line }]
   skipped      String // JSON：各种原因跳过的文件数
@@ -59,6 +83,8 @@ model Project {
   defenses     DefenseSession[]
   taskRounds   TaskRound[]
   masteryMap   MasteryMap?
+
+  @@unique([userId, contentHash])
 }
 
 // 项目里保留下来的一个文本文件

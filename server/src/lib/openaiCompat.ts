@@ -14,15 +14,18 @@ import { recordCall } from "./spending";
 // 可以直接显示给用户看的错误。和 lib/anthropic.ts 的 AiError 是同一个意思，放在这里是为了避免两个文件互相引用
 export class CompatAiError extends Error {}
 
-let cached: { config: CompatConfig; client: OpenAI } | null = null;
+// 每套设置对应一个客户端（不同用户的设置是不同的对象，不会串）。设置被替换后，旧的客户端会自动被回收
+const clients = new WeakMap<CompatConfig, OpenAI>();
 
 function clientFor(config: CompatConfig, options?: { timeout?: number; maxRetries?: number }): OpenAI {
   if (options) return new OpenAI({ apiKey: config.apiKey || "not-needed", baseURL: config.baseUrl, ...options });
-  if (cached?.config !== config) {
+  let client = clients.get(config);
+  if (!client) {
     // 生成全景图这类请求可能要好几分钟
-    cached = { config, client: new OpenAI({ apiKey: config.apiKey || "not-needed", baseURL: config.baseUrl, timeout: 15 * 60_000, maxRetries: 2 }) };
+    client = new OpenAI({ apiKey: config.apiKey || "not-needed", baseURL: config.baseUrl, timeout: 15 * 60_000, maxRetries: 2 });
+    clients.set(config, client);
   }
-  return cached.client;
+  return client;
 }
 
 // 把 zod 结构写成提示词里的一段说明

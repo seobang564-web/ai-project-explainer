@@ -1,10 +1,17 @@
-// 封装 fetch：统一处理错误。后端就在这台电脑上，不需要登录
+// 封装 fetch：统一处理错误。
+// 本机模式下后端就在这台电脑上，不需要登录；登录模式下登录凭证在 cookie 里，浏览器会自动带上（见 session.ts）
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
     super(message)
     this.status = status
   }
+}
+
+// session.ts 会填上这两项。放在这里是为了不让这个文件反过来依赖 session.ts
+export const apiHooks = {
+  hosted: false, // 是不是登录模式（后端在服务器上）。只影响连不上时的提示怎么写
+  onUnauthorized: () => {}, // 后端说"请先登录"时调用
 }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -16,12 +23,19 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   try {
     res = await fetch(`/api${path}`, { ...options, headers })
   } catch {
-    throw new ApiError(0, '连不上本机的后端。请确认 server 已经启动（见 README 的“启动”一节）')
+    throw new ApiError(
+      0,
+      apiHooks.hosted ? '连不上服务器，请检查网络后重试' : '连不上本机的后端。请确认 server 已经启动（见 README 的“启动”一节）',
+    )
   }
+  if (res.status === 204) return undefined as T // 没有内容（比如退出登录、删除）
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
+    // 登录页自己会显示"邮箱或密码错误"，其他地方收到 401 说明登录失效了
+    if (res.status === 401 && !path.startsWith('/auth/')) apiHooks.onUnauthorized()
     // 后端没开时，开发服务器的转发会返回 5xx 且没有内容
-    const fallback = res.status >= 500 ? '本机的后端没有响应。请确认 server 已经启动' : `请求失败（${res.status}）`
+    const down = apiHooks.hosted ? '服务器没有响应，请稍后再试' : '本机的后端没有响应。请确认 server 已经启动'
+    const fallback = res.status >= 500 ? down : `请求失败（${res.status}）`
     throw new ApiError(res.status, data.error ?? fallback)
   }
   return data as T
@@ -34,7 +48,7 @@ export type ProviderId = 'anthropic' | 'openai' | 'deepseek' | 'qwen' | 'kimi' |
 // 后端只告诉前端"有没有、从哪来、末四位"，不会返回完整的 key
 export interface ClaudeKeyStatus {
   configured: boolean
-  source: 'app' | 'env' | null // app：在设置里填的；env：写在 server/.env 里的
+  source: 'app' | 'env' | null // app：在设置里填的；env：写在 server/.env 里的（只有本机模式才会用）
   hint: string | null // 末四位
 }
 
@@ -66,6 +80,7 @@ export interface ProviderPreset {
   needsKey: boolean
   keyUrl: string | null
   note: string
+  baseUrlChoices: string[] | null // 登录模式下地址只能从这几个里选；null 表示可以随便填
 }
 
 export interface SavedProvider {

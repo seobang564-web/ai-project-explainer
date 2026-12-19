@@ -10,6 +10,7 @@ import {
   type SavedProvider,
 } from '../api'
 import { setApiKeyStatus, useApiKeyStatus } from '../appState'
+import { useHosted } from '../session'
 import { ApiKeyForm } from './ApiKeyForm'
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null
@@ -82,7 +83,21 @@ export function ProviderSettingsPanel() {
   )
 }
 
+// 登录模式下，key 是存在别人的服务器上的。填 key 的地方把这件事说清楚
+function HostedKeyNotes() {
+  return (
+    <>
+      <li>· key 加密后保存在这个网站的服务器上，只有你的账号能用，页面上只显示末四位。</li>
+      <li>
+        · 加密能防止数据库泄露时 key 被直接看到，但管理这台服务器的人理论上仍然能解开。建议给这个网站单独建一个
+        key，在服务商的控制台里设好消费上限，不用了就删掉。
+      </li>
+    </>
+  )
+}
+
 function ClaudePanel({ preset, active }: { preset: ProviderPreset; active: boolean }) {
+  const hosted = useHosted()
   const status = useApiKeyStatus()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -130,8 +145,14 @@ function ClaudePanel({ preset, active }: { preset: ProviderPreset; active: boole
         <ApiKeyForm />
       </div>
       <ul className="mt-5 space-y-1.5 text-sm text-muted">
-        <li>· key 只保存在这台电脑的数据库文件里，页面上只显示末四位。</li>
-        <li>· 也可以写在 server/.env 的 ANTHROPIC_API_KEY 里。两边都有时，用这里填的。</li>
+        {hosted ? (
+          <HostedKeyNotes />
+        ) : (
+          <>
+            <li>· key 只保存在这台电脑的数据库文件里，页面上只显示末四位。</li>
+            <li>· 也可以写在 server/.env 的 ANTHROPIC_API_KEY 里。两边都有时，用这里填的。</li>
+          </>
+        )}
         <li>· 在这里保存 Claude 的 key，就会改用 Claude。</li>
       </ul>
     </div>
@@ -169,8 +190,10 @@ function CompatForm({
   active: boolean
   onSaved: (settings: ProviderSettings) => void
 }) {
+  const hosted = useHosted()
   const start = saved ?? { ...preset, hasKey: false, keyHint: null }
-  const [baseUrl, setBaseUrl] = useState(start.baseUrl)
+  const choices = preset.baseUrlChoices // 不是 null 时，地址只能从这几个里选
+  const [baseUrl, setBaseUrl] = useState(choices && !choices.includes(start.baseUrl) ? choices[0]! : start.baseUrl)
   const [apiKey, setApiKey] = useState('')
   const [strongModel, setStrongModel] = useState(start.strongModel)
   const [fastModel, setFastModel] = useState(start.fastModel)
@@ -238,7 +261,23 @@ function CompatForm({
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Field id={`${id}-url`} label="接口地址" className="sm:col-span-2">
-          <TextInput id={`${id}-url`} value={baseUrl} onChange={setBaseUrl} placeholder="https://api.example.com/v1" disabled={busy} mono />
+          {choices ? (
+            <select
+              id={`${id}-url`}
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              disabled={busy || choices.length === 1}
+              className="block w-full rounded-field border-2 border-ink bg-paper px-3.5 py-2.5 font-mono text-sm text-ink disabled:opacity-60"
+            >
+              {choices.map((url) => (
+                <option key={url} value={url}>
+                  {url}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <TextInput id={`${id}-url`} value={baseUrl} onChange={setBaseUrl} placeholder="https://api.example.com/v1" disabled={busy} mono />
+          )}
         </Field>
         <Field id={`${id}-key`} label="API key" className="sm:col-span-2">
           <TextInput id={`${id}-key`} value={apiKey} onChange={setApiKey} placeholder={keyPlaceholder} disabled={busy} mono password />
@@ -253,7 +292,9 @@ function CompatForm({
 
       <fieldset className="mt-5">
         <legend className="text-sm font-semibold text-ink">价格（美元 / 每百万 token，用来估算和记账）</legend>
-        <p className="mt-1 text-xs text-muted">不知道的话留空，就只显示要读多少 token，不显示金额。本机的模型填 0。</p>
+        <p className="mt-1 text-xs text-muted">
+          不知道的话留空，就只显示要读多少 token，不显示金额。{!hosted && '本机的模型填 0。'}
+        </p>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           <PriceInputs label="强模型" value={strongPrice} onChange={setStrongPrice} disabled={busy} />
           <PriceInputs label="快模型" value={fastPrice} onChange={setFastPrice} disabled={busy} />
@@ -270,6 +311,11 @@ function CompatForm({
         </button>
         <span className="text-xs text-muted">检测时会用每个模型各发一个很短的请求。</span>
       </div>
+      {hosted && (
+        <ul className="mt-4 space-y-1.5 text-sm text-muted">
+          <HostedKeyNotes />
+        </ul>
+      )}
       {notice && (
         <p role={notice.kind === 'error' ? 'alert' : 'status'} className={`mt-3 text-sm ${notice.kind === 'error' ? 'text-danger' : 'text-ink'}`}>
           {notice.text}

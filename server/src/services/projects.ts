@@ -6,13 +6,15 @@ import { chunkLines, estimateTokens, splitLines, CHUNK_MAX_TOKENS, type Chunk } 
 import { ImportError, readZip, type SkippedCounts } from "./importer";
 
 interface NewProject {
+  userId: string; // 导入到谁名下
   name: string;
   source: "zip" | "github";
   sourceUrl: string | null;
   zip: Buffer;
 }
 
-// 导入一个项目。导入过同一份代码时，直接返回已有的解析结果（cached: true）。
+// 导入一个项目。同一个用户导入过同一份代码时，直接返回已有的解析结果（cached: true）。
+// 不同的用户导入同一份代码，各有各的一份，互不影响。
 export async function importProject(input: NewProject): Promise<{ id: string; cached: boolean }> {
   // 1. 读 zip、过滤无关文件
   const { files, skipped } = await readZip(input.zip);
@@ -26,7 +28,8 @@ export async function importProject(input: NewProject): Promise<{ id: string; ca
   for (const f of files) hash.update(f.path).update("\0").update(f.content).update("\0");
   const contentHash = hash.digest("hex");
 
-  const existing = await prisma.project.findUnique({ where: { contentHash }, select: { id: true } });
+  const mine = { userId_contentHash: { userId: input.userId, contentHash } };
+  const existing = await prisma.project.findUnique({ where: mine, select: { id: true } });
   if (existing) return { id: existing.id, cached: true };
 
   // 3. 切分：每个文件按行切块，估算 token
@@ -59,6 +62,7 @@ export async function importProject(input: NewProject): Promise<{ id: string; ca
       prisma.project.create({
         data: {
           id: projectId,
+          userId: input.userId,
           name: input.name,
           source: input.source,
           sourceUrl: input.sourceUrl,
@@ -80,7 +84,7 @@ export async function importProject(input: NewProject): Promise<{ id: string; ca
   } catch (err) {
     // 两个相同的导入请求同时到达时，后一个会撞上唯一约束，这时返回先存进去的那个
     if (typeof err === "object" && err !== null && "code" in err && err.code === "P2002") {
-      const winner = await prisma.project.findUnique({ where: { contentHash }, select: { id: true } });
+      const winner = await prisma.project.findUnique({ where: mine, select: { id: true } });
       if (winner) return { id: winner.id, cached: true };
     }
     throw err;
@@ -129,9 +133,15 @@ function summarize(p: ProjectRow) {
   };
 }
 
-export async function listProjects() {
-  const rows = await prisma.project.findMany({ orderBy: { createdAt: "desc" } });
+// 一个用户自己的项目列表
+export async function listProjects(userId: string) {
+  const rows = await prisma.project.findMany({ where: { userId }, orderBy: { createdAt: "desc" } });
   return rows.map(summarize);
+}
+
+// 这个项目是不是这个用户的。别人的项目和不存在的项目不做区分，都是 false
+export async function ownsProject(userId: string, id: string): Promise<boolean> {
+  return (await prisma.project.count({ where: { id, userId } })) > 0;
 }
 
 // 有没有这个项目

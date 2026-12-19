@@ -1,6 +1,7 @@
 // 项目导入：读取 zip（来自上传或 GitHub），过滤掉无关文件，返回保留下来的文本文件。
 // 全程只在内存里读取，不把压缩包解压到磁盘，更不会执行里面的任何代码。
 import yauzl from "yauzl";
+import { LOGIN_REQUIRED } from "../lib/mode";
 
 // 可以直接告诉用户的错误（带 HTTP 状态码和中文说明）
 export class ImportError extends Error {
@@ -11,7 +12,23 @@ export class ImportError extends Error {
   }
 }
 
-// 这是本地工具，压缩包大小、文件大小、文件数量都不设上限。
+const MB = 1024 * 1024;
+
+// 导入的上限。
+//   本机模式：压缩包大小、文件大小、文件数量都不设上限（LIMITS 为 null）——用的是使用者自己电脑的内存。
+//   登录模式：很多人共用一台服务器，压缩包又是整个读进内存的，一个超大的包就可能把服务器拖垮，所以要有上限。
+export const LIMITS = LOGIN_REQUIRED
+  ? {
+      maxZipBytes: 100 * MB, // 上传的 zip / 从 GitHub 下载的 zip 最大体积
+      maxFileBytes: 5 * MB, // 单个文件最大体积，超过的跳过
+      maxFiles: 500, // 最多保留多少个文件
+      maxTotalBytes: 50 * MB, // 保留文件解压后的总体积上限（防止压缩炸弹）
+      maxEntries: 200_000, // zip 里最多允许多少个条目
+    }
+  : null;
+
+export const ZIP_TOO_BIG = "压缩包超过 100MB，太大了。请删掉 node_modules、构建产物等目录后重新打包";
+
 // 下面这个不是上限，而是用来认出"压缩过或机器生成的代码"：单行超过这个长度的文件没有讲解价值，跳过。
 const GENERATED_LINE_CHARS = 20_000;
 
@@ -26,10 +43,10 @@ export interface SkippedCounts {
   ignoredDir: number; // 在 node_modules、.git、dist 等目录里
   ignoredFile: number; // 锁文件、.env、日志、压缩过的 js 等
   binary: number; // 图片、字体、压缩包等二进制文件
-  tooLarge?: number; // 旧版本导入的项目才有：超过当时的单文件大小上限
+  tooLarge?: number; // 登录模式（或旧版本）导入的项目才有：超过单文件大小上限
   generated: number; // 有超长行，像是压缩或生成的代码
   encoding: number; // 不是 UTF-8 / GBK 文本
-  overLimit?: number; // 旧版本导入的项目才有：超过当时的文件数或总体积上限
+  overLimit?: number; // 登录模式（或旧版本）导入的项目才有：超过文件数或总体积上限
 }
 
 export interface ImportResult {
@@ -162,7 +179,16 @@ function readEntry(zip: yauzl.ZipFile, entry: yauzl.Entry): Promise<Buffer> {
     zip.openReadStream(entry, (err, stream) => {
       if (err || !stream) return reject(err ?? new Error("无法读取条目"));
       const parts: Buffer[] = [];
-      stream.on("data", (chunk: Buffer) => parts.push(chunk));
+      let size = 0;
+      stream.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        // 双保险：实际解压出的大小超过上限就立刻停止（yauzl 自己也会校验声明的大小）
+        if (LIMITS && size > LIMITS.maxFileBytes) {
+          stream.destroy(new Error("条目实际大小超过上限"));
+          return;
+        }
+        parts.push(chunk);
+      });
       stream.on("error", reject);
       stream.on("end", () => resolve(Buffer.concat(parts)));
     });
@@ -175,11 +201,17 @@ export async function readZip(buffer: Buffer): Promise<ImportResult> {
     throw new ImportError(400, "请上传 zip 格式的压缩包");
   }
   const zip = await openZip(buffer);
+  if (LIMITS && zip.entryCount > LIMITS.maxEntries) {
+    zip.close();
+    throw new ImportError(413, "压缩包里的文件太多了，请删掉 node_modules 等目录后重新打包");
+  }
 
   const files: ImportedFile[] = [];
   const skipped: SkippedCounts = {
     ignoredDir: 0, ignoredFile: 0, binary: 0, generated: 0, encoding: 0,
+    ...(LIMITS ? { tooLarge: 0, overLimit: 0 } : {}),
   };
+  let totalBytes = 0;
 
   await new Promise<void>((resolve, reject) => {
     zip.on("error", () => reject(new ImportError(400, "压缩包已损坏，无法读取")));
@@ -206,6 +238,16 @@ export async function readZip(buffer: Buffer): Promise<ImportResult> {
     if (entry.isEncrypted()) {
       throw new ImportError(400, "不支持带密码的压缩包");
     }
+    if (LIMITS) {
+      if (entry.uncompressedSize > LIMITS.maxFileBytes) {
+        skipped.tooLarge = (skipped.tooLarge ?? 0) + 1;
+        return;
+      }
+      if (files.length >= LIMITS.maxFiles || totalBytes + entry.uncompressedSize > LIMITS.maxTotalBytes) {
+        skipped.overLimit = (skipped.overLimit ?? 0) + 1;
+        return;
+      }
+    }
     let data: Buffer;
     try {
       data = await readEntry(zip, entry);
@@ -217,6 +259,7 @@ export async function readZip(buffer: Buffer): Promise<ImportResult> {
       skipped[decoded.skip]++;
       return;
     }
+    totalBytes += data.length;
     files.push({ path, content: decoded.text, sizeBytes: data.length });
   }
 
@@ -278,7 +321,8 @@ export function parseGithubUrl(input: string): GithubRepo {
   return { owner, repo, ref, url: `https://github.com/${owner}/${repo}` };
 }
 
-const DOWNLOAD_TIMEOUT_MS = 30 * 60_000; // 大仓库下载得慢，给足时间；只是为了网络卡死时不会一直挂着
+// 本机模式：大仓库下载得慢，给足时间，只是为了网络卡死时不会一直挂着。登录模式：最多等 2 分钟
+const DOWNLOAD_TIMEOUT_MS = (LOGIN_REQUIRED ? 2 : 30) * 60_000;
 
 // 下载公开仓库的 zip。地址是我们自己拼的，主机固定为 codeload.github.com，不会请求别的地方。
 export async function downloadGithubZip(target: GithubRepo): Promise<Buffer> {
@@ -297,15 +341,25 @@ export async function downloadGithubZip(target: GithubRepo): Promise<Buffer> {
     throw new ImportError(502, `从 GitHub 下载失败（${res.status}），请稍后再试`);
   }
 
+  const tooBig = new ImportError(413, "这个仓库超过 100MB，太大了");
+  if (LIMITS && Number(res.headers.get("content-length") ?? 0) > LIMITS.maxZipBytes) throw tooBig;
+
   const parts: Uint8Array[] = [];
+  let size = 0;
   const reader = res.body.getReader();
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      size += value.length;
+      if (LIMITS && size > LIMITS.maxZipBytes) {
+        await reader.cancel();
+        throw tooBig;
+      }
       parts.push(value);
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof ImportError) throw err;
     throw new ImportError(502, "从 GitHub 下载中断了，请稍后再试");
   }
   return Buffer.concat(parts);
