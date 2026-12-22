@@ -1,0 +1,369 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// 这是在自己电脑上运行的工具：没有用户、没有登录，所有数据都存在本机的这个 SQLite 文件里。
+
+// 本机的设置，一行一项。目前只有一项：使用者在"设置"里填的 Claude API key（key = "anthropicApiKey"）。
+// 这张表只有后端读，值不会原样返回给前端。
+// 每一次调用 Claude 的用量和花费，"设置"里显示累计花了多少钱。
+// 故意不关联项目：删掉项目之后，花过的钱照样算在累计里。
+model AiCall {
+  id           String   @id @default(cuid())
+  createdAt    DateTime @default(now())
+  provider     String   @default("anthropic") // 哪家 AI 服务（见 lib/providers.ts）
+  model        String // 实际回答的模型
+  inputTokens  Int
+  outputTokens Int // 包括模型思考用掉的 token（同样按输出计费）
+  costMicros   Int // 按当时的价格算出的费用，单位是百万分之一美元
+  priced       Boolean  @default(true) // false：这家服务没填价格，费用记为 0
+
+  @@index([createdAt])
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// 一个导入的项目。解析结果（技术栈、依赖、统计）直接存在这里，后续功能复用，不重复解析。
+model Project {
+  id           String        @id @default(cuid())
+  name         String
+  source       String // "zip" 或 "github"
+  sourceUrl    String? // GitHub 链接；zip 上传时为空
+  contentHash  String        @unique // 所有保留文件的路径 + 内容的 SHA-256。重复导入同一份代码时，直接返回已有项目
+  techStack    String // JSON：{ languages: [...], technologies: [...] }
+  dependencies String // JSON：[{ name, version, kind, ecosystem, manifest, line }]
+  skipped      String // JSON：各种原因跳过的文件数
+  fileCount    Int
+  totalLines   Int
+  totalTokens  Int // 估算值
+  chunkCount   Int
+  skippedCount Int
+  createdAt    DateTime      @default(now())
+  files        ProjectFile[]
+  overview     ProjectOverview?
+  featureList  FeatureList?
+  features     FeatureTrace[]
+  fileGuide    FileGuide?
+  questions    FileQuestion[]
+  conceptList  ConceptList?
+  quizRounds   QuizRound[]
+  defenses     DefenseSession[]
+  taskRounds   TaskRound[]
+  masteryMap   MasteryMap?
+}
+
+// 项目里保留下来的一个文本文件
+model ProjectFile {
+  id            String      @id
+  projectId     String
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  path          String // 相对项目根目录，用 / 分隔
+  language      String
+  content       String
+  lineCount     Int
+  sizeBytes     Int
+  tokenEstimate Int
+  summary       String? // JSON：AI 写的文件摘要。只有大项目（一次请求放不下）才会生成
+  chunks        CodeChunk[]
+  questions     FileQuestion[]
+
+  @@unique([projectId, path])
+}
+
+// 一个文件切出来的一块。不重复存内容，只记起止行号（从 1 开始，含两端）。
+model CodeChunk {
+  id            String      @id @default(cuid())
+  fileId        String
+  file          ProjectFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  index         Int
+  startLine     Int
+  endLine       Int
+  tokenEstimate Int
+
+  @@unique([fileId, index])
+}
+
+// AI 生成的项目全景图。一个项目只有一份，生成一次后存在这里，之后直接复用。
+model ProjectOverview {
+  id           String   @id @default(cuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "running" 生成中 / "done" 完成 / "failed" 失败
+  stage        String   @default("") // 生成到哪一步了，给前端显示进度用
+  model        String   @default("") // 生成全景图用的模型 ID
+  content      String? // JSON：全景图内容（完成后才有）
+  coverage     String? // JSON：AI 实际读了多少文件、丢弃了多少对不上的行号
+  error        String? // 失败原因（可以直接显示给用户的那种）
+  inputTokens  Int      @default(0) // 所有请求加起来的输入 token（官方返回值）
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// "按功能追踪"的功能清单：AI 列出这个项目有哪些功能。一个项目只列一次，这里记录列清单这件事的状态。
+// 清单里的每个功能是下面 FeatureTrace 表里的一行。
+model FeatureList {
+  id           String   @id @default(cuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "running" 生成中 / "done" 完成 / "failed" 失败
+  stage        String   @default("") // 生成到哪一步了
+  error        String? // 失败原因（可以直接显示给用户的那种）
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// 一个功能，以及它的完整链路（从界面操作到接口、数据库再返回）。每个功能只追踪一次，结果存在这里。
+model FeatureTrace {
+  id           String   @id @default(cuid())
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name         String // 功能名，例如"登录"
+  description  String   @default("") // 一句话说明
+  source       String // "ai" AI 列出来的 / "custom" 学生自己输入的
+  position     Int      @default(0) // 在清单里的顺序
+  status       String   @default("idle") // "idle" 还没追踪 / "running" 追踪中 / "done" 完成 / "failed" 失败
+  stage        String   @default("") // 追踪到哪一步了，给前端显示进度用
+  model        String   @default("") // 生成链路用的模型 ID
+  content      String? // JSON：链路内容（完成后才有）
+  coverage     String? // JSON：AI 实际读了哪些文件、丢弃了多少对不上的代码定位
+  error        String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // 同一个项目里功能名不重复
+  @@unique([projectId, name])
+}
+
+// "文件讲解"：每个文件是干嘛的（存在 ProjectFile.summary 里）、文件之间谁用到了谁（存在这里的 relations 里）。
+// 一个项目只生成一次，这里记录生成这件事的状态。
+model FileGuide {
+  id           String   @id @default(cuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "running" 生成中 / "done" 完成 / "failed" 失败
+  stage        String   @default("") // 生成到哪一步了
+  relations    String? // JSON：[{ from, to, line, source }]，文件之间的引用关系（完成后才有）
+  error        String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// 学生对某个文件里选中的几行代码提的一个问题，以及 AI 的回答。存下来当历史记录，同样的问题不重复问 AI。
+model FileQuestion {
+  id           String      @id @default(cuid())
+  projectId    String
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fileId       String
+  file         ProjectFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  startLine    Int // 选中的第一行（从 1 开始）
+  endLine      Int // 选中的最后一行（包含）
+  question     String
+  answer       String // JSON：{ answer, lines: [{ startLine, endLine, note }], related: [{ path, why }] }
+  model        String
+  inputTokens  Int         @default(0)
+  outputTokens Int         @default(0)
+  createdAt    DateTime    @default(now())
+
+  @@index([fileId])
+  @@index([projectId])
+}
+
+// "概念清单"：这个项目涉及哪些知识点（如 JWT、ORM、状态管理），每个知识点出现在代码的哪里。
+// 一个项目只生成一次。
+model ConceptList {
+  id           String   @id @default(cuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "running" 生成中 / "done" 完成 / "failed" 失败
+  stage        String   @default("") // 生成到哪一步了
+  content      String? // JSON：{ concepts: [{ name, category, level, what, inProject, askedLike, refs }] }
+  coverage     String? // JSON：AI 读了全部代码还是文件摘要、丢弃和纠正了多少处代码定位
+  error        String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// "针对代码出题"的一组题（一次出 5 道）。这里记录出题这件事的状态，题目在 QuizQuestion 表里。
+model QuizRound {
+  id           String         @id @default(cuid())
+  projectId    String
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  index        Int // 第几组（从 1 开始）
+  status       String // "running" 出题中 / "done" 完成 / "failed" 失败
+  stage        String         @default("")
+  coverage     String? // JSON：AI 这次读了哪些文件、丢弃了多少道代码位置对不上的题
+  error        String?
+  inputTokens  Int            @default(0)
+  outputTokens Int            @default(0)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  questions    QuizQuestion[]
+
+  @@unique([projectId, index])
+}
+
+// 一道选择题。题目指向学生自己代码里的一小段（文件 + 行号，已经核对过）。
+// 正确答案和讲解在学生作答之前不会发给前端。
+model QuizQuestion {
+  id           String    @id @default(cuid())
+  roundId      String
+  round        QuizRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  projectId    String // 冗余存一份，方便按项目统计
+  index        Int // 这一组里的第几题（从 0 开始）
+  kind         String // 题型：remove 删掉会怎样 / change 改掉会怎样 / purpose 这段是干嘛的 / flow 执行顺序和数据去向
+  question     String
+  options      String // JSON：四个选项
+  correctIndex Int
+  explanation  String // 为什么选这个
+  refPath      String
+  refStart     Int
+  refEnd       Int
+  chosenIndex  Int? // 学生选的答案；还没作答时为空
+  answeredAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([roundId])
+  @@index([projectId])
+}
+
+// 一场答辩模拟。开始时 AI 准备好几个话题（plan），之后一问一答，答完一问再出下一问。
+model DefenseSession {
+  id           String        @id @default(cuid())
+  projectId    String
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "preparing" 准备话题中 / "active" 进行中 / "finished" 结束 / "failed" 准备失败
+  stage        String        @default("") // 准备到哪一步了
+  error        String? // 准备失败的原因
+  plan         String // JSON：事先准备的话题 [{ topic, question, expected, ref }]
+  planCursor   Int           @default(0) // 下一个还没问的话题是第几个
+  closing      String        @default("") // 结束时老师的总评
+  model        String        @default("")
+  coverage     String? // JSON：准备话题时 AI 读了全部代码还是文件摘要
+  inputTokens  Int           @default(0)
+  outputTokens Int           @default(0)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  turns        DefenseTurn[]
+
+  @@index([projectId])
+}
+
+// 答辩模拟里的一问一答
+model DefenseTurn {
+  id         String         @id @default(cuid())
+  sessionId  String
+  session    DefenseSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  index      Int // 第几问（从 0 开始）
+  topic      String // 这一问考的是什么，几个字
+  followUp   Boolean        @default(false) // 是不是接着上一问的追问
+  question   String
+  expected   String // JSON：答到哪几点算答对（只给 AI 评分用，作答前不发给前端）
+  refPath    String? // 这一问对应的代码位置；没有对应代码时为空
+  refStart   Int?
+  refEnd     Int?
+  answer     String? // 学生的回答；还没答时为空
+  verdict    String? // "good" 答对 / "partial" 不完整 / "wrong" 答错 / "skipped" 答不上来
+  feedback   String         @default("") // 老师的点评
+  keyPoints  String         @default("[]") // JSON：这一问的要点（作答后才显示）
+  createdAt  DateTime       @default(now())
+  answeredAt DateTime?
+
+  @@unique([sessionId, index])
+}
+
+// "小改动任务"的一组任务（一次布置 3 个）。这里记录布置这件事的状态，任务在 ChangeTask 表里。
+model TaskRound {
+  id           String       @id @default(cuid())
+  projectId    String
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  index        Int // 第几组（从 1 开始）
+  status       String // "running" 布置中 / "done" 完成 / "failed" 失败
+  stage        String       @default("")
+  coverage     String? // JSON：AI 这次读了哪些文件、丢弃了多少个代码位置对不上的任务
+  error        String?
+  inputTokens  Int          @default(0)
+  outputTokens Int          @default(0)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  tasks        ChangeTask[]
+
+  @@unique([projectId, index])
+}
+
+// 一个小改动任务：让学生自己动手改一小段代码（文件 + 行号，已经核对过）。
+// 验收要点只给 AI 检查用，学生通过之前不会发给前端。
+model ChangeTask {
+  id          String        @id @default(cuid())
+  roundId     String
+  round       TaskRound     @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  projectId   String // 冗余存一份，方便按项目统计
+  index       Int // 这一组里的第几个（从 0 开始）
+  level       String // "easy" 入门 / "medium" 进阶
+  title       String
+  description String // 要改成什么效果
+  hints       String // JSON：几条由浅入深的提示
+  criteria    String // JSON：验收要点
+  refPath     String // 要改的那一段代码在哪
+  refStart    Int
+  refEnd      Int
+  status      String        @default("open") // "open" 还没通过 / "passed" 已通过
+  hintsShown  Int           @default(0) // 学生看了几条提示
+  createdAt   DateTime      @default(now())
+  attempts    TaskAttempt[]
+
+  @@index([roundId])
+  @@index([projectId])
+}
+
+// 学生对一个任务的一次提交，以及 AI 的检查结果。代码只读不运行。
+model TaskAttempt {
+  id           String     @id @default(cuid())
+  taskId       String
+  task         ChangeTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  index        Int // 第几次提交（从 1 开始）
+  code         String // 学生改完之后的那一段代码
+  diff         String // JSON：和原代码逐行对比的结果（程序算的，不是 AI 写的）
+  verdict      String // "pass" 通过 / "almost" 差一点 / "fail" 还不行
+  feedback     String // JSON：{ summary, points: [{ ok, text, line }], nextStep }
+  model        String
+  inputTokens  Int        @default(0)
+  outputTokens Int        @default(0)
+  createdAt    DateTime   @default(now())
+
+  @@unique([taskId, index])
+}
+
+// 掌握度地图要用的"每个文件属于哪个模块"。模块来自全景图；第一次打开地图时让 AI 分一次，之后复用。
+// 掌握度本身不存在这里，每次打开地图时按答题、答辩、任务的记录现算。
+model MasteryMap {
+  id           String   @id @default(cuid())
+  projectId    String   @unique
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       String // "running" 整理中 / "done" 完成 / "failed" 失败
+  stage        String   @default("")
+  assignments  String? // JSON：{ "文件路径": "模块 id" }
+  coverage     String? // JSON：AI 分了多少个文件、按目录猜了多少个
+  error        String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}

@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+/*
+ * 设计令牌：页面里的颜色、字体、圆角只用这里定义的变量。
+ * Tailwind 4 会把它们变成工具类，例如 --color-paper → bg-paper，--font-display → font-display。
+ * 方向：白底 + 圆润粗体标题 + 明快的点缀色。
+ * 动效用 motion（Motion for React）的弹簧实现，见 src/components/。
+ */
+@theme {
+  /* 底色与文字 */
+  --color-paper: #ffffff; /* 页面背景：纯白 */
+  --color-surface: #f4f4f5; /* 卡片 / 输入框 / 次要按钮：很浅的中性灰 */
+  --color-surface-strong: #e9e9eb; /* 次要按钮悬停 */
+  --color-ink: #141414; /* 正文 / 主按钮：接近纯黑（对白底 18.4:1） */
+  --color-muted: #5e5e63; /* 次要文字：中性灰（对白底 6.4:1，对 surface 5.9:1） */
+  --color-line: #ebebed; /* 分隔线 */
+  --color-line-strong: #8e8e93; /* 输入框边框（对白底 3.3:1，满足非文本 3:1） */
+
+  /* 功能色 */
+  --color-accent: #1d5fd6; /* 链接、焦点（对白底 5.7:1） */
+  --color-accent-soft: rgb(29 95 214 / 0.18); /* 焦点光环 */
+  --color-danger: #b42318; /* 错误提示文字（对白底 6.6:1） */
+  --color-success: #15803d; /* 成功对勾背景（白字 5.0:1） */
+
+  /* 点缀色：只用于漂浮图形、图解节点、小标签和少量高亮，不用来写正文 */
+  --color-pop-blue: #4c8dff;
+  --color-pop-yellow: #ffc94d;
+  --color-pop-coral: #ff6b5a;
+  --color-pop-green: #3ccb7f;
+  --color-pop-purple: #9b7bff;
+  --color-pop-pink: #ff7ac3;
+
+  /* 字体：只用系统字体，不加载网络字体 */
+  --font-display: ui-rounded, "SF Pro Rounded", "Yuanti SC", "PingFang SC", system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* 超宽屏断点：项目详情页两边的侧栏在这两档再加宽（Tailwind 自带的最大一档是 2xl = 1536px） */
+  --breakpoint-3xl: 112.5rem; /* 1800px */
+  --breakpoint-4xl: 125rem; /* 2000px */
+
+  /* 圆角 */
+  --radius-field: 1rem; /* 输入框 16px */
+  --radius-card: 1.5rem; /* 卡片 / 预览块 24px */
+
+  --animate-shake: shake 320ms ease-out both;
+
+  @keyframes shake {
+    0% {
+      opacity: 0;
+      transform: translateX(0);
+    }
+    25% {
+      opacity: 1;
+      transform: translateX(-5px);
+    }
+    50% {
+      transform: translateX(4px);
+    }
+    75% {
+      transform: translateX(-2px);
+    }
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+    line-height: 1.65;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display font-bold;
+    font-style: normal; /* 中文不使用斜体 */
+    letter-spacing: -0.02em;
+  }
+
+  /* 所有可交互元素统一的键盘焦点样式 */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: var(--color-accent-soft);
+  }
+}
+
+/* 弹窗（新手引导、设置）打开时，后面的页面不跟着滚动 */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+/* 链接：悬停时下划线从左向右展开 */
+@utility link-underline {
+  color: var(--color-accent);
+  font-weight: 600;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0% 2px;
+  transition: background-size 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  &:hover,
+  &:focus-visible {
+    background-size: 100% 2px;
+  }
+}
+
+/* Mermaid 画出来的图：让方块的圆角和页面上的卡片保持一致 */
+.diagram .node rect,
+.diagram .cluster rect,
+.diagram rect.actor {
+  rx: 14px;
+  ry: 14px;
+}
+
+/* 减少动态效果：关闭所有 CSS 动画和过渡（motion 的动画由 MotionConfig reducedMotion="user" 处理） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

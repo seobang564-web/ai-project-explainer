@@ -1,0 +1,178 @@
+// 用哪家 AI。默认是 Claude；也可以换成用 OpenAI 接口格式的服务（OpenAI、DeepSeek、通义千问、Kimi、本机的 Ollama 等）。
+//
+// 同一时间只用一家。每家的设置（地址、key、模型、价格）分开保存在本机数据库的 Setting 表里（见 services/settings.ts），
+// 换来换去不会丢。Claude 的 key 还是按原来的方式保存（见 lib/anthropic.ts）。
+
+export const PROVIDER_IDS = ["anthropic", "openai", "deepseek", "qwen", "kimi", "ollama", "custom"] as const;
+export type ProviderId = (typeof PROVIDER_IDS)[number];
+export type CompatProviderId = Exclude<ProviderId, "anthropic">;
+
+// 美元 / 每百万 token
+export interface Price {
+  input: number;
+  output: number;
+}
+
+// 每个功能用"强模型"还是"快模型"。Claude 下分别是 Sonnet 和 Haiku（见 lib/anthropic.ts 的 MODELS）
+export type Tier = "strong" | "fast";
+
+export interface Preset {
+  id: ProviderId;
+  name: string;
+  baseUrl: string;
+  strongModel: string;
+  fastModel: string;
+  prices: { strong: Price | null; fast: Price | null }; // null：不知道价格，只显示 token 数
+  needsKey: boolean;
+  // 发请求时的细节差异
+  tokenParam: "max_tokens" | "max_completion_tokens"; // OpenAI 的推理模型只认后一个
+  sendEffort: boolean; // 是否把"思考多深"传给 reasoning_effort（只有 OpenAI 认）
+  extraBody?: Record<string, unknown>;
+  keyUrl: string | null; // 在哪里创建 key
+  note: string; // 显示在设置里的一句说明
+}
+
+// 预设值。地址、模型名、价格是 2026-12-13 从各家官方文档核对的；没能从官网核对的价格留空（null），
+// 使用者可以在设置里自己填。改预设只改这里。
+export const PRESETS: Record<ProviderId, Preset> = {
+  anthropic: {
+    id: "anthropic",
+    name: "Claude",
+    baseUrl: "https://api.anthropic.com",
+    strongModel: "claude-sonnet-5-5",
+    fastModel: "claude-haiku-5-5",
+    prices: { strong: { input: 2, output: 10 }, fast: { input: 0.1, output: 0.5 } },
+    needsKey: true,
+    tokenParam: "max_tokens",
+    sendEffort: false,
+    keyUrl: "https://platform.claude.com/",
+    note: "推荐。这个工具的提示词是按 Claude 调的，讲解质量最稳定。",
+  },
+  // https://developers.openai.com/api/docs/pricing
+  openai: {
+    id: "openai",
+    name: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    strongModel: "gpt-5.6-terra",
+    fastModel: "gpt-5.6-luna",
+    prices: { strong: { input: 2, output: 12 }, fast: { input: 0.2, output: 1.2 } },
+    needsKey: true,
+    tokenParam: "max_completion_tokens",
+    sendEffort: true,
+    keyUrl: "https://platform.openai.com/api-keys",
+    note: "GPT 系列模型。",
+  },
+  // https://api-docs.deepseek.com/quick_start/pricing （按高峰时段的价格算；非高峰时段半价，实际会更便宜）
+  deepseek: {
+    id: "deepseek",
+    name: "DeepSeek",
+    baseUrl: "https://api.deepseek.com",
+    strongModel: "deepseek-v4-pro",
+    fastModel: "deepseek-flash",
+    prices: { strong: { input: 1.32, output: 3.96 }, fast: { input: 0.3, output: 1.2 } },
+    needsKey: true,
+    tokenParam: "max_tokens",
+    sendEffort: false,
+    keyUrl: "https://platform.deepseek.com/api_keys",
+    note: "价格按高峰时段算，非高峰时段半价。",
+  },
+  // https://www.alibabacloud.com/help/en/model-studio/compatibility-of-openai-with-dashscope
+  qwen: {
+    id: "qwen",
+    name: "通义千问",
+    baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    strongModel: "qwen3.7-plus",
+    fastModel: "qwen3.8-flash",
+    prices: { strong: null, fast: null },
+    needsKey: true,
+    tokenParam: "max_tokens",
+    sendEffort: false,
+    // 千问的部分模型只有在不思考的模式下才能保证返回 JSON
+    extraBody: { enable_thinking: false },
+    keyUrl: null,
+    note: "阿里云百炼。默认是国际站地址；用中国站的 key 要把地址改成 https://dashscope.aliyuncs.com/compatible-mode/v1。价格请到百炼控制台查后填上。",
+  },
+  kimi: {
+    id: "kimi",
+    name: "Kimi",
+    baseUrl: "https://api.moonshot.ai/v1",
+    strongModel: "kimi-k2.6",
+    fastModel: "kimi-k2.6",
+    prices: { strong: null, fast: null },
+    needsKey: true,
+    tokenParam: "max_tokens",
+    sendEffort: false,
+    keyUrl: null,
+    note: "月之暗面。默认是国际站地址；用中国站的 key 要把地址改成 https://api.moonshot.cn/v1。模型名和价格请以 Kimi 开放平台为准。",
+  },
+  ollama: {
+    id: "ollama",
+    name: "Ollama（本机）",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    strongModel: "",
+    fastModel: "",
+    prices: { strong: { input: 0, output: 0 }, fast: { input: 0, output: 0 } },
+    needsKey: false,
+    tokenParam: "max_tokens",
+    sendEffort: false,
+    keyUrl: null,
+    note: "在你自己的电脑上跑开源模型，不花钱，代码也不会发出去。要先装好 Ollama 并下载模型（ollama pull 模型名）。小模型讲得会比较浅，也更容易返回格式不对的内容。",
+  },
+  custom: {
+    id: "custom",
+    name: "自定义",
+    baseUrl: "",
+    strongModel: "",
+    fastModel: "",
+    prices: { strong: null, fast: null },
+    needsKey: false,
+    tokenParam: "max_tokens",
+    sendEffort: false,
+    keyUrl: null,
+    note: "任何兼容 OpenAI 接口格式（/chat/completions）的服务，比如各种中转站、OpenRouter、本机的 LM Studio。",
+  },
+};
+
+// 一家 OpenAI 格式服务的设置
+export interface CompatConfig {
+  provider: CompatProviderId;
+  baseUrl: string;
+  apiKey: string; // 不需要 key 的服务（比如 Ollama）为空字符串
+  strongModel: string;
+  fastModel: string;
+  prices: { strong: Price | null; fast: Price | null };
+}
+
+export interface ProviderState {
+  active: ProviderId;
+  configs: Partial<Record<CompatProviderId, CompatConfig>>;
+}
+
+let state: ProviderState = { active: "anthropic", configs: {} };
+
+export function providerState(): ProviderState {
+  return state;
+}
+
+export function setProviderState(next: ProviderState): void {
+  state = next;
+}
+
+export function activeProvider(): ProviderId {
+  return state.active;
+}
+
+// 现在用的如果是 OpenAI 格式的服务，返回它的设置；用 Claude 时返回 null
+export function activeCompatConfig(): CompatConfig | null {
+  if (state.active === "anthropic") return null;
+  return state.configs[state.active] ?? null;
+}
+
+// lib/anthropic.ts 里每个功能写的是 Claude 的模型名，换成别家时按它属于哪一档来选模型
+export function tierOf(claudeModel: string): Tier {
+  return claudeModel.includes("haiku") ? "fast" : "strong";
+}
+
+export function compatModel(config: CompatConfig, tier: Tier): string {
+  return tier === "fast" ? config.fastModel : config.strongModel;
+}
