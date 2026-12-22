@@ -4,7 +4,7 @@
 
 [![AI 项目讲解平台介绍视频](docs/media/intro.gif)](docs/media/intro.mp4)
 
-▶ [看完整介绍视频](docs/media/intro.mp4)（1 分钟，有音乐，建议开声音）
+▶ [看完整介绍视频](docs/media/intro.mp4)（69 秒，有音乐，建议开声音）
 
 这是一个**在你自己电脑上运行**的免费开源工具：
 
