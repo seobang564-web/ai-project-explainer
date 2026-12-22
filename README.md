@@ -1,19 +1,43 @@
-# AI 项目讲解平台
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
+    <img src="docs/media/logo.svg" alt="AI 项目讲解平台的标志：一个问号" width="130">
+  </picture>
+</p>
 
-帮你真正读懂自己用 AI 做出来的项目：不只是讲解代码，还会检验你是不是真的懂了。
+<h1 align="center">AI 项目讲解平台</h1>
+
+<p align="center"><b>帮你真正读懂自己用 AI 做出来的项目，还会检验你是不是真的懂了。</b></p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/node-22.12%2B-339933?logo=nodedotjs&logoColor=white" alt="node 22.12+">
+  <img src="https://img.shields.io/badge/react-19-087ea4?logo=react&logoColor=white" alt="react 19">
+  <img src="https://img.shields.io/badge/typescript-7-3178c6?logo=typescript&logoColor=white" alt="typescript 7">
+  <img src="https://img.shields.io/badge/sqlite-local-0f80cc?logo=sqlite&logoColor=white" alt="sqlite local">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-97ca00" alt="license MIT"></a>
+</p>
+
+<p align="center">
+  <a href="docs/media/intro.mp4">介绍视频</a> ·
+  <a href="#开始使用">开始使用</a> ·
+  <a href="#它能做什么">它能做什么</a> ·
+  <a href="#换成别家-ai">换成别家 AI</a> ·
+  <a href="#你的数据在哪">你的数据在哪</a> ·
+  <a href="#技术栈和目录">技术栈</a>
+</p>
+
+---
+
+这是一个**在你自己电脑上运行**的**免费开源工具**：
+
+- **打开就能用。** 不用注册和登录，没有次数上限，也没有文件大小上限。
+- **先看懂，再检验。** 从全景图、功能链路讲到每个文件，再用出题、答辩模拟和小改动任务检验你。
+- **数据留在本机。** 你的项目和学习记录都存在这台电脑的一个数据库文件里（`server/dev.db`）。
+- **AI 随你选。** 默认用 Claude，也可以换成 OpenAI、DeepSeek、通义千问、Kimi，或者在本机跑的 Ollama。需要你自己的 API key，费用按用量算在你自己的账号上。
 
 [![AI 项目讲解平台介绍视频](docs/media/intro.gif)](docs/media/intro.mp4)
 
-▶ [看完整介绍视频](docs/media/intro.mp4)（69 秒，有音乐，建议开声音）
-
-这是一个**在你自己电脑上运行**的免费开源工具：
-
-- 不用注册和登录，打开就能用。
-- 没有次数上限，也没有文件大小上限。
-- 你的项目和学习记录都存在这台电脑的一个数据库文件里。
-- 讲解由 AI 生成，默认用 Claude，也可以换成 OpenAI、DeepSeek、通义千问、Kimi，或者在本机跑的 Ollama。需要你自己的 API key，费用按用量算在你自己的账号上。
-
-![新手引导](docs/screenshots/guide-welcome.jpg)
+<p align="center">▶ <a href="docs/media/intro.mp4">看完整介绍视频</a>（69 秒，有音乐，建议开声音）</p>
 
 ---
 
@@ -66,6 +90,8 @@ npm start
 ### 第一次打开
 
 会自动弹出四步的新手引导：认识这个工具、填 API key、导入第一个项目、推荐的学习顺序。之后想再看，点右上角的"新手引导"。
+
+![新手引导](docs/screenshots/guide-welcome.jpg)
 
 API key 有两种填法，任选一种：
 
