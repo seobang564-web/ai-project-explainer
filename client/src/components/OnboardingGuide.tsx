@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { closeDialog, guideSeen, openDialog, useApiKeyStatus, useDialog } from '../appState'
 import { STEP_LOOKS, type StepKey } from '../projectSteps'
+import { useHosted } from '../session'
 import { ApiKeyForm } from './ApiKeyForm'
 import { CloseButton, Modal } from './Modal'
 import { CONSOLE_URL } from './SettingsDialog'
@@ -9,7 +10,8 @@ import { SHAPES, type ShapeKind } from './Shapes'
 import { StepIcon } from './StepIcon'
 
 // 新手引导：第一次打开时自动弹出，之后可以从顶栏的"新手引导"再看。
-// 四步都是写好的固定内容，不调用 AI；只有第二步的表单会和本机后端打交道（保存 API key）。
+// 四步都是写好的固定内容，不调用 AI；只有第二步的表单会和后端打交道（保存 API key）。
+// 有几句话本机模式和登录模式（见 session.ts 的 useHosted）说法不一样：数据存在哪、有没有上限。
 
 const spring = { type: 'spring', stiffness: 420, damping: 20 } as const
 const soft = { type: 'spring', stiffness: 300, damping: 26 } as const
@@ -202,6 +204,7 @@ const STAGES: { title: string; text: string; icon: ShapeKind; tint: string }[] =
 ]
 
 function WelcomeStep() {
+  const hosted = useHosted()
   return (
     <>
       <p className="mt-3 text-muted">
@@ -219,15 +222,21 @@ function WelcomeStep() {
         ))}
       </ol>
       <ul className="mt-5 flex flex-wrap gap-2">
-        {['不用注册和登录', '没有次数和大小上限', '免费、开源'].map((t) => (
+        {(hosted ? ['项目只有你自己能看到', '用你自己的 API key', '免费、开源'] : ['不用注册和登录', '没有次数和大小上限', '免费、开源']).map((t) => (
           <li key={t} className="rounded-full bg-surface px-3.5 py-1.5 text-sm font-bold text-ink">
             {t}
           </li>
         ))}
       </ul>
-      <Note>
-        这个工具在<Strong>你自己的电脑上</Strong>运行，项目和学习记录都存在这台电脑里。只有让 AI 讲解时，相关的代码才会发给你选的 AI 服务（默认是 Claude）。
-      </Note>
+      {hosted ? (
+        <Note>
+          你导入的项目和学习记录保存在这个网站的服务器上，<Strong>只有登录你的账号才能看到</Strong>。只有让 AI 讲解时，相关的代码才会发给你选的 AI 服务（默认是 Claude）。
+        </Note>
+      ) : (
+        <Note>
+          这个工具在<Strong>你自己的电脑上</Strong>运行，项目和学习记录都存在这台电脑里。只有让 AI 讲解时，相关的代码才会发给你选的 AI 服务（默认是 Claude）。
+        </Note>
+      )}
     </>
   )
 }
@@ -235,12 +244,13 @@ function WelcomeStep() {
 // ---------- 第 2 步：填 API key ----------
 
 function KeyStep() {
+  const hosted = useHosted()
   const status = useApiKeyStatus()
   return (
     <>
       <p className="mt-3 text-muted">
         讲解是 AI 写的，默认用 Claude，所以需要一个你自己的 API key。费用按用量算在你自己的账号上，这个工具本身不收费。
-        也可以在右上角的<Strong>设置</Strong>里换成 OpenAI、DeepSeek、通义千问、Kimi，或者在本机跑的 Ollama。
+        也可以在右上角的<Strong>设置</Strong>里换成 OpenAI、DeepSeek、通义千问、Kimi{!hosted && '，或者在本机跑的 Ollama'}。
       </p>
       {!status?.configured && (
         <ol className="mt-5 space-y-2.5">
@@ -276,7 +286,10 @@ function KeyStep() {
         )}
       </div>
       <Note>
-        key 只保存在这台电脑上，页面上只显示末四位。现在没有也可以先跳过，之后点右上角的<Strong>设置</Strong>再填；没填之前可以导入项目，但不能生成讲解。
+        {hosted
+          ? 'key 加密后保存在这个网站的服务器上，只有你的账号能用，页面上只显示末四位。建议给这个网站单独建一个 key，并设好消费上限。'
+          : 'key 只保存在这台电脑上，页面上只显示末四位。'}
+        现在没有也可以先跳过，之后点右上角的<Strong>设置</Strong>再填；没填之前可以导入项目，但不能生成讲解。
       </Note>
     </>
   )
@@ -290,6 +303,7 @@ const WAYS: { title: string; text: string; icon: ShapeKind; tint: string }[] = [
 ]
 
 function ImportStep() {
+  const hosted = useHosted()
   return (
     <>
       <p className="mt-3 text-muted">两种方式都可以，导入只要几秒钟，这一步不需要 API key。</p>
@@ -308,7 +322,8 @@ function ImportStep() {
         <Tick>会自动跳过 node_modules、.git、构建产物、图片和 .env，不用自己删。</Tick>
         <Tick>你的代码只会被读取和分析，不会被运行。</Tick>
         <Tick>
-          没有大小上限。不过项目越大，生成讲解越慢，花的 API 费用也越多，<Strong>第一次建议先用一个小项目试试</Strong>。
+          {hosted ? '压缩包最大 100MB，最多保留 500 个代码文件。' : '没有大小上限。不过'}
+          项目越大，生成讲解越慢，花的 API 费用也越多，<Strong>第一次建议先用一个小项目试试</Strong>。
         </Tick>
       </ul>
     </>
@@ -353,7 +368,7 @@ function OrderStep() {
           )
         })}
       </ol>
-      <Note>每个环节生成一次就存在这台电脑上，以后再打开不用重新生成，也不再花 API 费用。</Note>
+      <Note>每个环节生成一次就存下来了，以后再打开不用重新生成，也不再花 API 费用。</Note>
     </>
   )
 }

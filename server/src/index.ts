@@ -3,9 +3,11 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import cors from "cors";
 import multer from "multer";
+import { LOGIN_REQUIRED } from "./lib/mode";
+import { authRouter } from "./routes/auth";
 import { projectsRouter } from "./routes/projects";
 import { settingsRouter } from "./routes/settings";
-import { ImportError } from "./services/importer";
+import { ImportError, ZIP_TOO_BIG } from "./services/importer";
 import { markInterruptedConcepts } from "./services/concepts";
 import { markInterruptedDefenses } from "./services/defense";
 import { markInterruptedFeatures } from "./services/features";
@@ -14,15 +16,25 @@ import { markInterruptedOverviews } from "./services/overview";
 import { markInterruptedQuizzes } from "./services/quiz";
 import { markInterruptedTasks } from "./services/tasks";
 import { markInterruptedMastery } from "./services/mastery";
-import { loadSavedApiKey, SettingsError } from "./services/settings";
+import { SettingsError } from "./services/settings";
+import { requireUser } from "./middleware/auth";
 import { localOnly } from "./middleware/localOnly";
+import { sameOrigin } from "./middleware/sameOrigin";
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 3001);
-// 只监听本机地址：这个工具没有登录，不能让同一个网络里的其他设备访问
+// 两种模式都只监听本机地址。
+//   本机模式：没有登录，不能让同一个网络里的其他设备访问。
+//   登录模式：外面的人经过同一台服务器上的 Nginx（负责 HTTPS）转发进来，不直接连这个端口。
 const HOST = "127.0.0.1";
 
-app.use(localOnly);
+if (LOGIN_REQUIRED) {
+  // 相信本机的 Nginx 转发时带来的"访问者的真实地址"和"是不是 HTTPS"（限制试密码的次数、cookie 的 Secure 要用到）
+  app.set("trust proxy", "loopback");
+  app.use(sameOrigin);
+} else {
+  app.use(localOnly);
+}
 app.use(cors({ origin: ["http://localhost:5173", "http://127.0.0.1:5173"] }));
 app.use(express.json({ limit: "1mb" }));
 
@@ -30,8 +42,14 @@ app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
 });
 
-app.use("/api/projects", projectsRouter);
-app.use("/api/settings", settingsRouter);
+app.use("/api", authRouter); // /api/session、/api/auth/*：不需要先登录
+// 下面的接口都要先知道"是谁"：登录模式下没登录的返回 401，本机模式下一律是本机用户
+app.use("/api/projects", requireUser, projectsRouter);
+app.use("/api/settings", requireUser, settingsRouter);
+// 不存在的接口返回 JSON，而不是落到下面的页面上
+app.use("/api", (_req, res) => {
+  res.status(404).json({ error: "没有这个接口" });
+});
 
 // 用 npm start（根目录）启动时，页面也由这个服务器提供，只需要一个端口；
 // 开发时（npm run dev）页面由 Vite 在 5173 端口提供，这里不管
@@ -54,6 +72,10 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   }
   // 上传出错（比如一次选了多个文件）
   if (err instanceof multer.MulterError) {
+    if (err.code === "LIMIT_FILE_SIZE") {
+      res.status(413).json({ error: ZIP_TOO_BIG });
+      return;
+    }
     res.status(400).json({ error: "上传失败，请重新选择文件" });
     return;
   }
@@ -76,9 +98,9 @@ await markInterruptedQuizzes();
 await markInterruptedDefenses();
 await markInterruptedTasks();
 await markInterruptedMastery();
-await loadSavedApiKey(); // 上次在"设置"里填的 API key
 
 const server = app.listen(PORT, HOST, () => {
+  if (LOGIN_REQUIRED) console.log("登录模式：每个人注册登录后用自己的 API key");
   if (SERVE_CLIENT) {
     console.log(`\n  已经启动好了，用浏览器打开 http://localhost:${PORT}\n  （要停止，在这个终端里按 Ctrl+C）\n`);
   } else {

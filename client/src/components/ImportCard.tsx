@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { importProjectFromGithub, uploadProjectZip, type ImportResponse } from '../api'
+import { useHosted } from '../session'
 import { SHAPES as ICONS } from './Shapes'
 
 const spring = { type: 'spring', stiffness: 420, damping: 20 } as const
@@ -19,6 +20,7 @@ interface Props {
 
 // 导入卡片：左边拖拽 / 选择 zip，右边粘贴 GitHub 链接
 export function ImportCard({ onImported }: Props) {
+  const hosted = useHosted()
   const reduce = useReducedMotion()
   const [busy, setBusy] = useState<null | 'zip' | 'github'>(null)
   const [error, setError] = useState('')
@@ -157,6 +159,7 @@ export function ImportCard({ onImported }: Props) {
 
       <p className="mt-5 text-xs text-muted">
         导入时会自动跳过 node_modules、.git、构建产物、图片和 .env 等文件。你的代码只会被读取和分析，不会被运行。
+        {hosted && '压缩包最大 100MB，最多保留 500 个代码文件。'}
       </p>
 
       {error && (

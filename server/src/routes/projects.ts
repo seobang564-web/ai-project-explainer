@@ -1,7 +1,7 @@
-import { Router, type Response } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
 import { z } from "zod";
-import { downloadGithubZip, ImportError, parseGithubUrl } from "../services/importer";
+import { downloadGithubZip, ImportError, LIMITS, parseGithubUrl } from "../services/importer";
 import { describeAiError, hasApiKey } from "../lib/anthropic";
 import { getOverview, startOverview } from "../services/overview";
 import {
@@ -14,7 +14,7 @@ import {
   type StartTraceResult,
 } from "../services/features";
 import { getGuide, startGuide } from "../services/guide";
-import { deleteProject, getProject, importProject, listProjects, projectExists } from "../services/projects";
+import { deleteProject, getProject, importProject, listProjects, ownsProject, projectExists } from "../services/projects";
 import { ESTIMATE_KINDS, estimateCost, type EstimateKind } from "../services/estimate";
 import { askQuestion, getFile, QUESTION_MAX, QuestionError } from "../services/questions";
 import { getConcepts, startConcepts } from "../services/concepts";
@@ -35,12 +35,50 @@ export const projectsRouter = Router();
 
 const NO_KEY = { error: "还没有设置好 AI 服务的 API key。点右上角的“设置”填好之后再试" };
 
-// 上传的 zip 只放在内存里，不落盘。本地工具，不限制压缩包大小
+// 这个文件里所有带 :id 的接口都先经过这里：项目必须是当前用户自己的。
+// 别人的项目一律当作不存在（404），不透露"有这个项目但不是你的"。
+// 项目下面的功能、文件、题目、答辩、任务，各个服务里都是连同项目 id 一起查的，所以只要这一关把住就够了。
+projectsRouter.param("id", async (req, res, next, id: string) => {
+  if (!(await ownsProject(req.userId!, id))) {
+    res.status(404).json({ error: "项目不存在" });
+    return;
+  }
+  next();
+});
+
+// 上传的 zip 只放在内存里，不落盘。本机模式不限制压缩包大小；登录模式超过上限时 multer 会直接中断上传
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { files: 1 },
+  limits: { files: 1, ...(LIMITS ? { fileSize: LIMITS.maxZipBytes } : {}) },
   defParamCharset: "utf8", // 让中文文件名不乱码
 });
+
+// 登录模式下，同时进行的导入最多 4 个：压缩包是整个读进内存的，很多人同时传大文件会把服务器的内存用光。
+// 放在接收文件之前检查，超过时不接收文件，直接让人稍后再试。本机模式不限制
+const MAX_CONCURRENT_IMPORTS = 4;
+let importing = 0;
+
+function importSlot(_req: Request, res: Response, next: NextFunction): void {
+  if (!LIMITS) {
+    next();
+    return;
+  }
+  if (importing >= MAX_CONCURRENT_IMPORTS) {
+    res.status(429).json({ error: "现在导入的人比较多，请过一会儿再试" });
+    return;
+  }
+  importing++;
+  let released = false;
+  // 正常返回（finish）和中途断开（close）都要把名额还回去，而且只还一次
+  const release = () => {
+    if (released) return;
+    released = true;
+    importing--;
+  };
+  res.on("finish", release);
+  res.on("close", release);
+  next();
+}
 
 // 项目名：去掉 .zip 后缀，限制长度
 function cleanName(raw: string): string {
@@ -49,9 +87,10 @@ function cleanName(raw: string): string {
 }
 
 // 上传 zip 导入
-projectsRouter.post("/upload", upload.single("file"), async (req, res) => {
+projectsRouter.post("/upload", importSlot, upload.single("file"), async (req, res) => {
   if (!req.file) throw new ImportError(400, "请选择一个 zip 文件");
   const result = await importProject({
+    userId: req.userId!,
     name: cleanName(req.file.originalname),
     source: "zip",
     sourceUrl: null,
@@ -64,12 +103,13 @@ projectsRouter.post("/upload", upload.single("file"), async (req, res) => {
 const githubSchema = z.object({ url: z.string().trim().min(1).max(300) });
 
 // 粘贴 GitHub 链接导入
-projectsRouter.post("/github", async (req, res) => {
+projectsRouter.post("/github", importSlot, async (req, res) => {
   const parsed = githubSchema.safeParse(req.body);
   if (!parsed.success) throw new ImportError(400, "请粘贴 GitHub 仓库链接");
   const target = parseGithubUrl(parsed.data.url);
   const zip = await downloadGithubZip(target);
   const result = await importProject({
+    userId: req.userId!,
     name: cleanName(target.repo),
     source: "github",
     sourceUrl: target.ref ? `${target.url}/tree/${target.ref}` : target.url,
@@ -79,9 +119,9 @@ projectsRouter.post("/github", async (req, res) => {
   res.status(result.cached ? 200 : 201).json({ project, cached: result.cached });
 });
 
-// 项目列表
-projectsRouter.get("/", async (_req, res) => {
-  res.json({ projects: await listProjects() });
+// 我的项目列表
+projectsRouter.get("/", async (req, res) => {
+  res.json({ projects: await listProjects(req.userId!) });
 });
 
 // 项目详情

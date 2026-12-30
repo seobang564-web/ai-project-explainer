@@ -1,7 +1,9 @@
 // 用哪家 AI。默认是 Claude；也可以换成用 OpenAI 接口格式的服务（OpenAI、DeepSeek、通义千问、Kimi、本机的 Ollama 等）。
 //
-// 同一时间只用一家。每家的设置（地址、key、模型、价格）分开保存在本机数据库的 Setting 表里（见 services/settings.ts），
-// 换来换去不会丢。Claude 的 key 还是按原来的方式保存（见 lib/anthropic.ts）。
+// 每个用户各有一份设置，同一时间只用一家。每家的设置（地址、key、模型、价格）分开保存在数据库的 Setting 表里
+// （见 services/settings.ts），换来换去不会丢。这个文件的下半部分是这些设置在内存里的那一份。
+import { LOGIN_REQUIRED } from "./mode";
+import { currentUserId } from "./userContext";
 
 export const PROVIDER_IDS = ["anthropic", "openai", "deepseek", "qwen", "kimi", "ollama", "custom"] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
@@ -28,6 +30,7 @@ export interface Preset {
   tokenParam: "max_tokens" | "max_completion_tokens"; // OpenAI 的推理模型只认后一个
   sendEffort: boolean; // 是否把"思考多深"传给 reasoning_effort（只有 OpenAI 认）
   extraBody?: Record<string, unknown>;
+  altBaseUrls?: string[]; // 这一家的其他官方地址（比如中国站）。登录模式下地址只能从 baseUrl 和这里面选
   keyUrl: string | null; // 在哪里创建 key
   note: string; // 显示在设置里的一句说明
 }
@@ -89,6 +92,7 @@ export const PRESETS: Record<ProviderId, Preset> = {
     sendEffort: false,
     // 千问的部分模型只有在不思考的模式下才能保证返回 JSON
     extraBody: { enable_thinking: false },
+    altBaseUrls: ["https://dashscope.aliyuncs.com/compatible-mode/v1"],
     keyUrl: null,
     note: "阿里云百炼。默认是国际站地址；用中国站的 key 要把地址改成 https://dashscope.aliyuncs.com/compatible-mode/v1。价格请到百炼控制台查后填上。",
   },
@@ -102,6 +106,7 @@ export const PRESETS: Record<ProviderId, Preset> = {
     needsKey: true,
     tokenParam: "max_tokens",
     sendEffort: false,
+    altBaseUrls: ["https://api.moonshot.cn/v1"],
     keyUrl: null,
     note: "月之暗面。默认是国际站地址；用中国站的 key 要把地址改成 https://api.moonshot.cn/v1。模型名和价格请以 Kimi 开放平台为准。",
   },
@@ -148,22 +153,61 @@ export interface ProviderState {
   configs: Partial<Record<CompatProviderId, CompatConfig>>;
 }
 
-let state: ProviderState = { active: "anthropic", configs: {} };
+// 登录模式下不能用的两家：它们的地址由使用者自己填，放在公网上等于让任何注册的人指挥服务器去访问任意地址
+// （包括服务器自己和内网）。本机模式下没有这个问题。
+const LOCAL_ONLY_PROVIDERS: ProviderId[] = ["ollama", "custom"];
+
+export function providerAllowed(id: ProviderId): boolean {
+  return !LOGIN_REQUIRED || !LOCAL_ONLY_PROVIDERS.includes(id);
+}
+
+// 这一家允许填哪些地址。本机模式不限制（返回 null）
+export function allowedBaseUrls(id: CompatProviderId): string[] | null {
+  if (!LOGIN_REQUIRED) return null;
+  return [PRESETS[id].baseUrl, ...(PRESETS[id].altBaseUrls ?? [])];
+}
+
+// ---------- 每个用户的 AI 设置（内存里的那一份） ----------
+
+// 一个用户的 AI 设置：在"设置"里填的 Claude key，以及用哪家、别家各自的设置
+export interface UserAi {
+  claudeKey: string | null;
+  provider: ProviderState;
+}
+
+// 用户第一次发请求时从数据库读进来（services/settings.ts 的 ensureUserAi），之后保存设置时同步更新
+const loaded = new Map<string, UserAi>();
+
+export function userAiLoaded(userId: string): boolean {
+  return loaded.has(userId);
+}
+
+export function setUserAi(userId: string, ai: UserAi): void {
+  loaded.set(userId, ai);
+}
+
+// 发出这次请求的用户的设置。没有读进来过就报错，绝不退回到别人的设置
+export function myAi(): UserAi {
+  const ai = loaded.get(currentUserId());
+  if (!ai) throw new Error("这个用户的 AI 设置还没有读进来");
+  return ai;
+}
 
 export function providerState(): ProviderState {
-  return state;
+  return myAi().provider;
 }
 
 export function setProviderState(next: ProviderState): void {
-  state = next;
+  myAi().provider = next;
 }
 
 export function activeProvider(): ProviderId {
-  return state.active;
+  return providerState().active;
 }
 
 // 现在用的如果是 OpenAI 格式的服务，返回它的设置；用 Claude 时返回 null
 export function activeCompatConfig(): CompatConfig | null {
+  const state = providerState();
   if (state.active === "anthropic") return null;
   return state.configs[state.active] ?? null;
 }

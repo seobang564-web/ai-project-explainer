@@ -33,6 +33,12 @@ export function closeDialog(): void {
   notify()
 }
 
+// 登录失效时用：把开着的弹窗收起来（不算"看过引导"），免得重新登录后它还开着
+export function dismissDialog(): void {
+  dialog = null
+  notify()
+}
+
 export function useDialog(): DialogName | null {
   return useSyncExternalStore(subscribe, () => dialog)
 }
@@ -76,11 +82,17 @@ export function refreshApiKeyStatus(): void {
     })
 }
 
+// 换了登录的人（或者退出了）：忘掉上一个人的状态，下次用到时重新查
+export function resetApiKeyStatus(): void {
+  apiKey = null
+  notify()
+}
+
 // API key 的状态；还没查到时是 null
 export function useApiKeyStatus(): ApiKeyStatus | null {
   const status = useSyncExternalStore(subscribe, () => apiKey)
   useEffect(() => {
-    if (apiKey === null) refreshApiKeyStatus()
-  }, [])
+    if (status === null) refreshApiKeyStatus()
+  }, [status])
   return status
 }

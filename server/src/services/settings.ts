@@ -1,18 +1,26 @@
-// 本机设置：用哪家 AI，以及各家的 key、模型、价格。
-// 都存在本机数据库的 Setting 表里（数据库文件不进仓库），只有后端读；给前端的 key 只有"有没有、从哪来、末四位"。
+// 每个用户自己的设置：用哪家 AI，以及各家的 key、模型、价格。
+// 都存在数据库的 Setting 表里（数据库文件不进仓库），只有后端读；给前端的 key 只有"有没有、从哪来、末四位"。
+// 登录模式下存进去之前先加密（见 lib/secretBox.ts）。
 import { z } from "zod";
 import { checkApiKey, currentApiKey, hasApiKey, setSavedApiKey } from "../lib/anthropic";
+import { LOGIN_REQUIRED } from "../lib/mode";
 import { checkCompatConfig } from "../lib/openaiCompat";
 import { prisma } from "../lib/prisma";
 import {
+  allowedBaseUrls,
   PRESETS,
   PROVIDER_IDS,
+  providerAllowed,
   providerState,
   setProviderState,
+  setUserAi,
+  userAiLoaded,
   type CompatConfig,
   type CompatProviderId,
   type ProviderState,
 } from "../lib/providers";
+import { open, seal } from "../lib/secretBox";
+import { currentUserId } from "../lib/userContext";
 
 const API_KEY = "anthropicApiKey";
 const PROVIDER_KEY = "aiProvider"; // 用哪家，以及别家的设置（JSON）
@@ -26,20 +34,72 @@ export class SettingsError extends Error {
   }
 }
 
-// 服务器启动时调用：把上次在"设置"里存的 key 和服务商设置读进内存
-export async function loadSavedApiKey(): Promise<void> {
-  const [row, providerRow] = await Promise.all([
-    prisma.setting.findUnique({ where: { key: API_KEY } }),
-    prisma.setting.findUnique({ where: { key: PROVIDER_KEY } }),
-  ]);
-  setSavedApiKey(row?.value ?? null);
-  if (providerRow) {
+// ---------- 读写数据库里的一项设置 ----------
+
+// 加密时把"谁的哪一项"一起算进去（见 lib/secretBox.ts）
+function ownerOf(userId: string, key: string): string {
+  return `${userId}:${key}`;
+}
+
+async function readSetting(userId: string, key: string): Promise<string | null> {
+  const row = await prisma.setting.findUnique({ where: { userId_key: { userId, key } } });
+  if (!row) return null;
+  try {
+    return open(row.value, ownerOf(userId, key));
+  } catch {
+    // APP_SECRET 换过，或者这一行被改过：当作没有保存过，让使用者重新填。不把内容打进日志
+    console.error(`用户 ${userId} 的设置 ${key} 解不开，当作没有保存过`);
+    return null;
+  }
+}
+
+async function writeSetting(key: string, plain: string): Promise<void> {
+  const userId = currentUserId();
+  const value = seal(plain, ownerOf(userId, key));
+  await prisma.setting.upsert({
+    where: { userId_key: { userId, key } },
+    create: { userId, key, value },
+    update: { value },
+  });
+}
+
+// ---------- 把一个用户的设置读进内存 ----------
+
+const loading = new Map<string, Promise<void>>();
+
+// 每个请求通过登录检查之后调用（middleware/auth.ts）：这个用户的设置还没读进内存的话，从数据库读一次
+export function ensureUserAi(userId: string): Promise<void> {
+  if (userAiLoaded(userId)) return Promise.resolve();
+  let pending = loading.get(userId);
+  if (!pending) {
+    pending = loadUserAi(userId).finally(() => loading.delete(userId));
+    loading.set(userId, pending);
+  }
+  return pending;
+}
+
+async function loadUserAi(userId: string): Promise<void> {
+  const [claudeKey, providerJson] = await Promise.all([readSetting(userId, API_KEY), readSetting(userId, PROVIDER_KEY)]);
+  let provider: ProviderState = { active: "anthropic", configs: {} };
+  if (providerJson) {
     try {
-      setProviderState(JSON.parse(providerRow.value) as ProviderState);
+      provider = usableState(JSON.parse(providerJson) as ProviderState);
     } catch {
-      console.error("读取服务商设置失败，先用 Claude");
+      console.error(`读取用户 ${userId} 的服务商设置失败，先用 Claude`);
     }
   }
+  setUserAi(userId, { claudeKey: claudeKey?.trim() || null, provider });
+}
+
+// 登录模式下，去掉不允许用的服务商和不在名单里的地址（比如数据库是从本机模式搬过来的）
+function usableState(state: ProviderState): ProviderState {
+  if (!LOGIN_REQUIRED) return state;
+  const configs: ProviderState["configs"] = {};
+  for (const [id, config] of Object.entries(state.configs) as [CompatProviderId, CompatConfig][]) {
+    if (providerAllowed(id) && allowedBaseUrls(id)?.includes(config.baseUrl)) configs[id] = config;
+  }
+  const active = state.active === "anthropic" || configs[state.active] ? state.active : "anthropic";
+  return { active, configs };
 }
 
 function keyHint(key: string): string | null {
@@ -78,9 +138,11 @@ export function providerSettings() {
   const state = providerState();
   return {
     active: state.active,
-    presets: PROVIDER_IDS.map((id) => {
-      const { tokenParam: _t, sendEffort: _s, extraBody: _e, ...rest } = PRESETS[id];
-      return rest;
+    // 登录模式下不列出 Ollama 和自定义地址（见 lib/providers.ts 的 providerAllowed）
+    presets: PROVIDER_IDS.filter(providerAllowed).map((id) => {
+      const { tokenParam: _t, sendEffort: _s, extraBody: _e, altBaseUrls: _a, ...rest } = PRESETS[id];
+      // baseUrlChoices：地址只能从这几个里选；null 表示可以随便填（本机模式）
+      return { ...rest, baseUrlChoices: id === "anthropic" ? null : allowedBaseUrls(id) };
     }),
     saved: Object.fromEntries(
       Object.entries(state.configs).map(([id, c]) => {
@@ -92,8 +154,7 @@ export function providerSettings() {
 }
 
 async function persistProviderState(next: ProviderState): Promise<void> {
-  const value = JSON.stringify(next);
-  await prisma.setting.upsert({ where: { key: PROVIDER_KEY }, create: { key: PROVIDER_KEY, value }, update: { value } });
+  await writeSetting(PROVIDER_KEY, JSON.stringify(next));
   setProviderState(next);
 }
 
@@ -118,6 +179,7 @@ export async function saveProvider(input: z.infer<typeof providerInputSchema>): 
     await persistProviderState({ ...state, active: "anthropic" });
     return;
   }
+  if (!providerAllowed(input.provider)) throw new SettingsError(400, "这个版本不能用这一家，请选别的");
   const preset = PRESETS[input.provider];
   let url: URL;
   try {
@@ -126,6 +188,11 @@ export async function saveProvider(input: z.infer<typeof providerInputSchema>): 
     throw new SettingsError(400, "地址格式不对，应该像 https://api.example.com/v1 这样");
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") throw new SettingsError(400, "地址要以 http:// 或 https:// 开头");
+  const baseUrl = input.baseUrl.replace(/\/+$/, "");
+  const choices = allowedBaseUrls(input.provider);
+  if (choices && !choices.includes(baseUrl)) {
+    throw new SettingsError(400, `这一家的地址只能填：${choices.join(" 或 ")}`);
+  }
   if (!input.strongModel || !input.fastModel) throw new SettingsError(400, "请填上两个模型的名字（可以填同一个）");
   const apiKey = input.apiKey || state.configs[input.provider]?.apiKey || "";
   if (/\s/.test(apiKey)) throw new SettingsError(400, "key 里不应该有空格");
@@ -133,7 +200,7 @@ export async function saveProvider(input: z.infer<typeof providerInputSchema>): 
 
   const config: CompatConfig = {
     provider: input.provider,
-    baseUrl: input.baseUrl.replace(/\/+$/, ""),
+    baseUrl,
     apiKey,
     strongModel: input.strongModel,
     fastModel: input.fastModel,
@@ -152,15 +219,15 @@ export async function saveApiKey(raw: string): Promise<void> {
   }
   const problem = await checkApiKey(key);
   if (problem) throw new SettingsError(400, problem);
-  await prisma.setting.upsert({ where: { key: API_KEY }, create: { key: API_KEY, value: key }, update: { value: key } });
+  await writeSetting(API_KEY, key);
   setSavedApiKey(key);
   // 填了 Claude 的 key，就是要用 Claude
   if (providerState().active !== "anthropic") await persistProviderState({ ...providerState(), active: "anthropic" });
 }
 
-// 清除在"设置"里存的 key（server/.env 里的不受影响）
+// 清除在"设置"里存的 key（本机模式下 server/.env 里的不受影响）
 export async function clearApiKey(): Promise<void> {
-  await prisma.setting.deleteMany({ where: { key: API_KEY } });
+  await prisma.setting.deleteMany({ where: { userId: currentUserId(), key: API_KEY } });
   setSavedApiKey(null);
 }
 
@@ -172,14 +239,15 @@ export async function testCurrentApiKey(): Promise<void> {
   if (problem) throw new SettingsError(400, problem);
 }
 
-// 累计花了多少钱（从开始记录那天算起），以及这个月花了多少（按这台电脑的时间算月份）
+// 这个用户累计花了多少钱（从开始记录那天算起），以及这个月花了多少（按服务器所在电脑的时间算月份）
 export async function spendingSummary() {
+  const userId = currentUserId();
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const [all, month, unpriced] = await Promise.all([
-    prisma.aiCall.aggregate({ _sum: { costMicros: true }, _count: true, _min: { createdAt: true } }),
-    prisma.aiCall.aggregate({ _sum: { costMicros: true }, where: { createdAt: { gte: monthStart } } }),
-    prisma.aiCall.count({ where: { priced: false } }),
+    prisma.aiCall.aggregate({ where: { userId }, _sum: { costMicros: true }, _count: true, _min: { createdAt: true } }),
+    prisma.aiCall.aggregate({ where: { userId, createdAt: { gte: monthStart } }, _sum: { costMicros: true } }),
+    prisma.aiCall.count({ where: { userId, priced: false } }),
   ]);
   return {
     totalUsd: (all._sum.costMicros ?? 0) / 1_000_000,

@@ -10,6 +10,7 @@ import { FloatingShapes, type ShapeSpec } from '../components/FloatingShapes'
 import { ImportCard } from '../components/ImportCard'
 import { SHAPES as ICONS, type ShapeKind } from '../components/Shapes'
 import { formatDate, formatNumber } from '../format'
+import { useHosted } from '../session'
 
 const STAGES: { n: string; title: string; text: string; icon: ShapeKind; tint: string }[] = [
   { n: '01', title: '看懂全貌', text: '架构图、模块关系和数据流。', icon: 'nodes', tint: 'bg-pop-blue/12' },
@@ -35,6 +36,7 @@ type ListState = { status: 'loading' } | { status: 'error'; message: string } | 
 // 首页：导入项目 + 已导入的项目列表
 export function HomePage() {
   const reduce = useReducedMotion()
+  const hosted = useHosted()
   const navigate = useNavigate()
   const [list, setList] = useState<ListState>({ status: 'loading' })
   const [toDelete, setToDelete] = useState<ProjectSummary | null>(null)
@@ -72,7 +74,7 @@ export function HomePage() {
           <div className="relative max-w-xl">
             <span className="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1 text-xs font-semibold text-ink">
               <span className="size-2 rounded-full bg-pop-yellow" />
-              在你自己的电脑上运行
+              {hosted ? '项目只有你自己能看到' : '在你自己的电脑上运行'}
             </span>
             <AnimatedTitle
               segments={['导入', '你的项目']}

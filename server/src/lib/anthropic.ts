@@ -3,16 +3,19 @@
 //
 // 下面说的都是 Claude 的情况。
 // API key 由使用者自己提供，有两个来源，前一个优先：
-//   1. 在页面的"设置"里填的（存在本机数据库的 Setting 表里，见 services/settings.ts）
-//   2. server/.env 里的 ANTHROPIC_API_KEY
+//   1. 在页面的"设置"里填的（每个用户各存各的，在数据库的 Setting 表里，见 services/settings.ts）
+//   2. server/.env 里的 ANTHROPIC_API_KEY —— 只在本机模式下有效。登录模式下不看它：
+//      不然没填 key 的人都会花服务器主人的钱
 // key 只在后端使用，不会原样出现在任何接口的返回值里（页面上只显示末四位）。
+// "现在是谁在用"由 lib/userContext.ts 决定，这里的函数都不用传用户 id。
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
 import { estimateTokens } from "../services/chunker";
 import { askJsonCompat, describeCompatError } from "./openaiCompat";
+import { LOGIN_REQUIRED } from "./mode";
 import { costUsd } from "./pricing";
-import { activeCompatConfig, PRESETS, tierOf } from "./providers";
+import { activeCompatConfig, myAi, PRESETS, tierOf } from "./providers";
 import { recordCall } from "./spending";
 
 // 模型分工。换成别家时，Haiku 那几项用"快模型"，其余用"强模型"（见 lib/providers.ts）
@@ -35,18 +38,16 @@ export const MODELS = {
 export const REQUEST_TOKEN_BUDGET = 80_000;
 export const REQUEST_TOKEN_HARD_LIMIT = 100_000;
 
-// 在"设置"里填的 key。服务器启动时从数据库读进来，之后每次保存或清除时更新（见 services/settings.ts）
-let savedKey: string | null = null;
-let client: Anthropic | null = null;
-
+// 更新"设置"里填的 Claude key 在内存里的那一份（保存或清除时调用，见 services/settings.ts）
 export function setSavedApiKey(key: string | null): void {
-  savedKey = key?.trim() || null;
-  client = null; // 下次调用时用新的 key 重新创建
+  myAi().claudeKey = key?.trim() || null;
 }
 
 // 现在用的是哪个 key、从哪来的；都没有时返回 null
 export function currentApiKey(): { key: string; source: "app" | "env" } | null {
-  if (savedKey) return { key: savedKey, source: "app" };
+  const saved = myAi().claudeKey;
+  if (saved) return { key: saved, source: "app" };
+  if (LOGIN_REQUIRED) return null; // 登录模式下每个人只能用自己填的 key
   const fromEnv = process.env.ANTHROPIC_API_KEY?.trim();
   return fromEnv ? { key: fromEnv, source: "env" } : null;
 }
@@ -58,10 +59,11 @@ export function hasApiKey(): boolean {
   return currentApiKey() !== null;
 }
 
-// 第一次用到时才创建
+// 用发出这次请求的用户的 key 建一个客户端。每次调用都新建：不同的人 key 不一样，不能共用
 export function getAnthropic(): Anthropic {
-  client ??= new Anthropic({ apiKey: currentApiKey()?.key ?? null });
-  return client;
+  const current = currentApiKey();
+  if (!current) throw new AiError("还没有填 API key。请点右上角的“设置”填好之后再试");
+  return new Anthropic({ apiKey: current.key });
 }
 
 // 检测一个 key 能不能用：请求一次模型列表（不花钱）。能用返回 null，不能用返回可以给使用者看的原因

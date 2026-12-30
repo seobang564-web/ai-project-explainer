@@ -508,10 +508,10 @@ const SKIP_LABELS: Record<keyof SkippedCounts, string> = {
   ignoredDir: '依赖和构建目录里的文件',
   ignoredFile: '锁文件、日志、.env 等',
   binary: '图片等二进制文件',
-  tooLarge: '当时超过大小上限的文件',
+  tooLarge: '超过大小上限的文件（单个超过 5MB）',
   generated: '压缩或生成的代码',
   encoding: '无法识别编码的文件',
-  overLimit: '当时超出数量上限的文件',
+  overLimit: '超出数量或总大小上限的文件',
 }
 
 function Pipeline({ project }: { project: ProjectDetail }) {

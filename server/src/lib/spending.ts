@@ -1,6 +1,7 @@
-// 记一笔花费（"设置"里显示累计花了多少）。记账失败不影响生成本身
+// 记一笔花费（"设置"里显示累计花了多少），记在发出这次请求的用户名下。记账失败不影响生成本身
 import { prisma } from "./prisma";
 import type { ProviderId } from "./providers";
+import { currentUserId } from "./userContext";
 
 export async function recordCall(call: {
   provider: ProviderId;
@@ -13,6 +14,7 @@ export async function recordCall(call: {
   try {
     await prisma.aiCall.create({
       data: {
+        userId: currentUserId(),
         provider: call.provider,
         model: call.model,
         inputTokens: call.inputTokens,

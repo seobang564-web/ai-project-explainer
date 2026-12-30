@@ -2,15 +2,17 @@ import { useId, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { ApiError, clearApiKey, saveApiKey, testApiKey } from '../api'
 import { setApiKeyStatus, useApiKeyStatus } from '../appState'
+import { useHosted } from '../session'
 
 const spring = { type: 'spring', stiffness: 420, damping: 20 } as const
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null
 
 // 填 API key 的表单，新手引导和设置弹窗共用。
-// key 只发给这台电脑上的后端，由后端保存；页面上只显示末四位。
+// key 只发给后端，由后端保存（本机模式：存在这台电脑上；登录模式：加密后存在服务器上，只归这个账号）；页面上只显示末四位。
 export function ApiKeyForm() {
   const reduce = useReducedMotion()
+  const hosted = useHosted()
   const status = useApiKeyStatus()?.claude ?? null // 这个表单只管 Claude 的 key
   const loading = useApiKeyStatus() === null
   const [key, setKey] = useState('')
@@ -76,7 +78,7 @@ export function ApiKeyForm() {
                   ，末四位是 <span className="font-mono">{status.hint}</span>
                 </>
               )}
-              <span className="font-normal text-ink/75">{fromEnv ? '（写在 server/.env 里）' : '（保存在这台电脑上）'}</span>
+              <span className="font-normal text-ink/75">{fromEnv ? '（写在 server/.env 里）' : hosted ? '（加密保存在你的账号里）' : '（保存在这台电脑上）'}</span>
             </>
           )}
         </p>
