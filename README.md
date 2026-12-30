@@ -254,6 +254,7 @@ APP_SECRET="一长串随机字符"   # 生成：node -e "console.log(require('cr
 ├── package.json           npm run setup / npm start 的入口
 ├── scripts/               安装和启动脚本
 ├── docs/
+│   ├── adr/               架构决策记录：重要的技术决定和理由
 │   ├── progress.md        开发进度：每一步做了什么、怎么测的
 │   └── requirements.md    最初的需求文档（留作记录）
 ├── client/                前端
